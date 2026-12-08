@@ -13,7 +13,7 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
-spatial-kernels = { git = "https://github.com/moritzbrantner/rust-kernels", rev = "37ee8446042ebece8b84ce359614077d1b545d49" }
+spatial-kernels = { git = "https://github.com/moritzbrantner/rust-kernels", rev = "41a91aec07d1cbadea8dad59f4ec1f5cdfd3494f" }
 three-d-animation = { git = "https://github.com/moritzbrantner/3d-lab", rev = "ea4de1c23f0514286e8c6f92bca616c57b321588", package = "three-d-animation" }
 three-d-core = { git = "https://github.com/moritzbrantner/3d-lab", rev = "ea4de1c23f0514286e8c6f92bca616c57b321588", package = "three-d-core" }
 
