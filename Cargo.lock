@@ -160,7 +160,7 @@ dependencies = [
 [[package]]
 name = "spatial-kernels"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/rust-kernels?rev=41a91aec07d1cbadea8dad59f4ec1f5cdfd3494f#41a91aec07d1cbadea8dad59f4ec1f5cdfd3494f"
+source = "git+https://github.com/moritzbrantner/rust-kernels?rev=f37fffce97b987291d3fa7eaa5db5291b6da5dd8#f37fffce97b987291d3fa7eaa5db5291b6da5dd8"
 
 [[package]]
 name = "syn"
