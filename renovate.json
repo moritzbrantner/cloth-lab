@@ -23,6 +23,17 @@
         "/-kernels$/"
       ],
       "groupName": "rust-kernels crates"
+    },
+    {
+      "description": "These are pinned to their dist branches; digest updates would move them to source commits.",
+      "matchPackageNames": [
+        "@moritzbrantner/ui",
+        "@moritzbrantner/three-d-renderer"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "enabled": false
     }
   ],
   "platformAutomerge": true

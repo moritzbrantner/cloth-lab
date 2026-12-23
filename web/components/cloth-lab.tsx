@@ -1,0 +1,606 @@
+"use client";
+
+import { Button } from "@moritzbrantner/ui/components/stable/button";
+import { Checkbox } from "@moritzbrantner/ui/components/stable/checkbox";
+import { Label } from "@moritzbrantner/ui/components/stable/label";
+import {
+  PageContent,
+  PageDescription,
+  PageHeader,
+  PageTitle,
+  Surface,
+  SurfaceContent,
+} from "@moritzbrantner/ui/shell";
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
+
+import { Feed, stepsDue } from "../lib/playback";
+import { useQuery } from "../lib/query";
+import { type Frame, startCamera } from "../lib/scene";
+import {
+  type Catalog,
+  type Obstacle,
+  type Readout,
+  type Settings,
+  Simulation,
+  type Source,
+  loadSolver,
+} from "../lib/simulation";
+import { type DebugView, type Point, type Viewport, obstacleCenter } from "../lib/viewport";
+import { Amount, CameraControls, Facts, Group, Pick } from "./controls";
+import { ClothViewport, type Drag } from "./viewport";
+
+const fabrics = [
+  { key: "cotton-like", label: "Cotton-like" },
+  { key: "denim-like", label: "Denim-like" },
+  { key: "silk-like", label: "Silk-like" },
+  { key: "leather-like", label: "Leather-like" },
+];
+
+const debugViews: { key: DebugView; label: string }[] = [
+  { key: "surface", label: "Surface" },
+  { key: "wireframe", label: "Wireframe" },
+  { key: "constraints", label: "Constraints" },
+  { key: "normals", label: "Normals" },
+];
+
+type Tool = "drag" | "pin" | "unpin" | "obstacle" | "camera";
+
+const startSettings: Settings = {
+  gravity: -9.81,
+  iterations: 12,
+  damping: 0.995,
+  selfCollision: false,
+  selfThickness: 0.04,
+  motion: "walk",
+  motionSpeed: 1,
+};
+
+const startObstacle: Obstacle = {
+  kind: "none",
+  x: 1.04,
+  y: -0.58,
+  z: 0.88,
+  radius: 0.28,
+  thickness: 0.025,
+  length: 1.04,
+};
+
+const limits = { x: [-1, 3], y: [-2, 1], z: [-1, 3] } as const;
+const within = (value: number, [low, high]: readonly [number, number]) =>
+  Math.min(high, Math.max(low, value));
+
+type Upload = Extract<Source, { kind: "upload" }>;
+type Choice = { garment: string; fabric: string };
+
+const startChoice: Choice = { garment: "t-shirt", fabric: "cotton-like" };
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export function ClothLab() {
+  return (
+    <Suspense fallback={<Lab choice={startChoice} choose={() => {}} />}>
+      <LinkedLab />
+    </Suspense>
+  );
+}
+
+function LinkedLab() {
+  const [query, setQuery] = useQuery();
+  const garment = query.get("garment") ?? startChoice.garment;
+  const asked = query.get("fabric");
+  const fabric = fabrics.some(({ key }) => key === asked) ? asked! : startChoice.fabric;
+  return (
+    <Lab
+      choice={{ garment, fabric }}
+      choose={(next) =>
+        setQuery(
+          {
+            garment: next.garment === startChoice.garment ? undefined : next.garment,
+            fabric: next.fabric === startChoice.fabric ? undefined : next.fabric,
+          },
+          "push",
+        )
+      }
+    />
+  );
+}
+
+function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void }) {
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [upload, setUpload] = useState<Upload | null>(null);
+  const [columns, setColumns] = useState(14);
+  const [settings, setSettings] = useState(startSettings);
+  const [obstacle, setObstacle] = useState(startObstacle);
+  const [tool, setTool] = useState<Tool>("drag");
+  const [debug, setDebug] = useState<DebugView>("surface");
+  const [camera, setCamera] = useState(startCamera);
+  const [playing, setPlaying] = useState(true);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [readout, setReadout] = useState<Readout | null>(null);
+  const [hasMannequin, setHasMannequin] = useState(true);
+  const [frames] = useState(() => new Feed<Frame>());
+
+  const simulation = useRef<{ current: Simulation; shape: string } | null>(null);
+  /** Set once the visitor changes the obstacle. Until then every garment brings its own. */
+  const ownObstacle = useRef<Obstacle | null>(null);
+  const latest = useRef(settings);
+  latest.current = settings;
+
+  const garments = catalog?.garments;
+  const garment = garments?.find(({ key }) => key === choice.garment) ?? garments?.[1];
+  const garmentKey = garment?.key;
+
+  /** Runs one change on the solver and shows its result or its complaint. */
+  const change = useCallback(
+    (action: (current: Simulation) => void) => {
+      const current = simulation.current?.current;
+      if (!current) return false;
+      try {
+        action(current);
+        frames.set(current.frame);
+        setReadout(current.readout());
+        setProblem(null);
+        return true;
+      } catch (error) {
+        setProblem(reasonOf(error));
+        return false;
+      }
+    },
+    [frames],
+  );
+
+  useEffect(() => {
+    loadSolver().then(setCatalog, (error: unknown) =>
+      setProblem(`The solver could not start: ${reasonOf(error)}`),
+    );
+    return () => {
+      simulation.current?.current.free();
+      simulation.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!garmentKey) return;
+    const source: Source = upload ?? { kind: "template", key: garmentKey, columns };
+    const shape = upload ? `upload ${upload.name}` : `${garmentKey} ${columns}`;
+    const old = simulation.current;
+    let next: Simulation | undefined;
+    try {
+      next = new Simulation(source, choice.fabric);
+      next.apply(latest.current);
+      if (old?.shape === shape) next.restorePins(old.current.savePins());
+      if (ownObstacle.current) next.setObstacle(ownObstacle.current, true);
+    } catch (error) {
+      next?.free();
+      setProblem(reasonOf(error));
+      if (upload) setUpload(null);
+      return;
+    }
+    old?.current.free();
+    simulation.current = { current: next, shape };
+    const shown = next.obstacle();
+    setObstacle((current) => ({
+      ...current,
+      ...shown,
+      kind: shown?.kind ?? "none",
+      length: shown?.kind === "capsule" ? shown.length : current.length,
+    }));
+    setHasMannequin(next.hasMannequin);
+    setSelected(null);
+    change(() => {});
+  }, [garmentKey, upload, columns, choice.fabric, change]);
+
+  useEffect(() => {
+    change((current) => current.apply(settings));
+  }, [settings, change]);
+
+  useEffect(() => {
+    if (!playing) return;
+    let handle = 0;
+    let before: number | null = null;
+    let waiting = 0;
+    let shownAt = 0;
+    const tick = (now: number) => {
+      handle = requestAnimationFrame(tick);
+      const current = simulation.current?.current;
+      const due = stepsDue(waiting, before === null ? 0 : now - before);
+      before = now;
+      waiting = due.waitingMs;
+      if (!current || due.steps === 0) return;
+      try {
+        current.advance(due.steps);
+      } catch (error) {
+        setPlaying(false);
+        setProblem(`The simulation stopped: ${reasonOf(error)}`);
+        return;
+      }
+      frames.set(current.frame);
+      if (now - shownAt >= 250) {
+        shownAt = now;
+        setReadout(current.readout());
+      }
+    };
+    handle = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(handle);
+      change(() => {});
+    };
+  }, [playing, frames, change]);
+
+  function moveObstacle(next: Obstacle, refit: boolean) {
+    if (change((current) => current.setObstacle(next, refit))) {
+      ownObstacle.current = next;
+      setObstacle(next);
+      if (next.kind === "none" && tool === "obstacle") setTool("drag");
+    }
+  }
+
+  function press(view: Viewport, point: Point): Drag {
+    const frame = frames.value!;
+    if (tool === "camera") return null;
+    if (tool === "obstacle") {
+      if (!frame.obstacle || !view.hitsObstacle(point)) return null;
+      const target = view.mover(obstacleCenter(frame.obstacle), point);
+      let moved = obstacle;
+      return {
+        move(to) {
+          const [x, y, z] = target(to);
+          moved = {
+            ...obstacle,
+            x: within(x, limits.x),
+            y: within(y, limits.y),
+            z: within(z, limits.z),
+          };
+          moveObstacle(moved, false);
+        },
+        end: () => moveObstacle(moved, true),
+      };
+    }
+    const pinned = view.nearest(point, frame.pinned, 14);
+    if (tool === "unpin") {
+      if (pinned === null) return null;
+      change((current) => current.unpin([pinned]));
+      return { move() {}, end() {} };
+    }
+    const index = (tool === "pin" ? pinned : null) ?? view.nearest(point, null, 22);
+    if (index === null) return null;
+    if (tool === "drag" && frame.pinned.includes(index)) {
+      setProblem("This vertex is pinned. Choose another tool to move or remove the pin.");
+      return { move() {}, end() {} };
+    }
+    const started = change((current) => {
+      if (tool === "drag") current.beginDrag(index);
+      else if (!frame.pinned.includes(index)) current.pin(index);
+    });
+    if (!started) return null;
+    const session = simulation.current;
+    const target = view.mover(frame.positions[index]!, point);
+    setSelected(index);
+    return {
+      move: (to) =>
+        void change((current) =>
+          tool === "drag" ? current.dragTo(target(to)) : current.movePin(index, target(to)),
+        ),
+      end() {
+        setSelected(null);
+        // A new garment may have replaced the one this drag started on.
+        if (tool === "drag" && simulation.current === session) {
+          change((current) => current.endDrag());
+        }
+      },
+    };
+  }
+
+  async function openFile(file: File) {
+    const format = file.name.toLowerCase().split(".").at(-1);
+    if (format !== "obj" && format !== "glb") {
+      setProblem("Choose an OBJ file or a self-contained GLB file.");
+      return;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    setPlaying(false);
+    setUpload({ kind: "upload", name: file.name, format, bytes });
+  }
+
+  const set = (next: Partial<Settings>) => setSettings({ ...settings, ...next });
+  const ready = readout !== null;
+  const tools: { key: Tool; label: string; disabled?: boolean }[] = [
+    { key: "drag", label: "Pull cloth" },
+    { key: "pin", label: "Add or move pins" },
+    { key: "unpin", label: "Remove pins" },
+    { key: "obstacle", label: "Move obstacle", disabled: obstacle.kind === "none" },
+    { key: "camera", label: "Turn camera" },
+  ];
+
+  return (
+    <PageContent className="grid-cols-1">
+      <PageHeader>
+        <div className="grid gap-1">
+          <PageTitle>Pull, pin and drape a garment</PageTitle>
+          <PageDescription>
+            A Rust solver moves the cloth. The same input always gives the same folds.
+          </PageDescription>
+        </div>
+      </PageHeader>
+      <Surface aria-label="Garment simulation" className="grid gap-4">
+        <SurfaceContent className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
+          <div className="grid min-w-0 content-start gap-4">
+            <ClothViewport
+              label="Simulated garment"
+              frames={frames}
+              camera={camera}
+              onCamera={setCamera}
+              debug={debug}
+              selected={tool === "obstacle" ? "obstacle" : selected}
+              onPress={press}
+              onError={setProblem}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={!ready} onClick={() => setPlaying(!playing)}>
+                {playing ? "Pause" : "Play"}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!ready}
+                onClick={() => {
+                  setPlaying(false);
+                  change((current) => current.advance(1));
+                }}
+              >
+                Step
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!ready}
+                onClick={() => {
+                  if (change((current) => current.reset())) setPlaying(true);
+                }}
+              >
+                Restart
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!readout?.pins}
+                onClick={() => change((current) => current.unpin(current.frame.pinned))}
+              >
+                Clear pins
+              </Button>
+            </div>
+            <p role="status" className="min-h-5 text-sm">
+              {problem ??
+                (readout ? `Step ${readout.step}, state ${readout.fingerprint}` : "Loading solver")}
+            </p>
+            {readout ? <SolverFacts readout={readout} obstacle={obstacle} /> : null}
+          </div>
+          <aside aria-label="Settings" className="grid min-w-0 content-start gap-4">
+            <Pick
+              label="Garment"
+              value={upload ? "upload" : (garment?.key ?? choice.garment)}
+              options={[
+                ...(garments ?? [{ key: choice.garment, label: "T-shirt" }]),
+                ...(upload ? [{ key: "upload", label: upload.name }] : []),
+              ]}
+              onChange={(key) => {
+                if (key === "upload") return;
+                setUpload(null);
+                choose({ ...choice, garment: key });
+              }}
+            />
+            <p className="-mt-2 text-sm text-muted-foreground">
+              {upload
+                ? "Only the shape comes from the file, not seams or fabric."
+                : garment?.summary}
+            </p>
+            <FileButton onFile={openFile} disabled={!ready} />
+            <Pick
+              label="Fabric"
+              value={choice.fabric}
+              options={fabrics}
+              onChange={(fabric) => choose({ ...choice, fabric })}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <Pick
+                label="Pointer"
+                value={tool}
+                options={tools}
+                onChange={(key) => setTool(key as Tool)}
+              />
+              <Pick
+                label="Show"
+                value={debug}
+                options={debugViews}
+                onChange={(key) => setDebug(key as DebugView)}
+              />
+            </div>
+            <Group title="Solver" open>
+              <Amount
+                label="Columns"
+                value={columns}
+                min={6}
+                max={40}
+                step={1}
+                whole
+                disabled={upload !== null}
+                onChange={setColumns}
+              />
+              <Amount
+                label="Gravity"
+                unit="m/s²"
+                value={settings.gravity}
+                min={-20}
+                max={5}
+                step={0.1}
+                digits={2}
+                onChange={(gravity) => set({ gravity })}
+              />
+              <Amount
+                label="Iterations"
+                value={settings.iterations}
+                min={2}
+                max={24}
+                step={1}
+                whole
+                onChange={(iterations) => set({ iterations })}
+              />
+              <Amount
+                label="Velocity kept"
+                value={settings.damping}
+                min={0.9}
+                max={1}
+                step={0.001}
+                digits={3}
+                onChange={(damping) => set({ damping })}
+              />
+              <SelfCollision settings={settings} onChange={set} />
+            </Group>
+            <Group title="Mannequin">
+              <Pick
+                label="Motion"
+                value={settings.motion}
+                options={catalog?.motions ?? [{ key: "walk", label: "Walk" }]}
+                disabled={!hasMannequin}
+                onChange={(motion) => set({ motion })}
+              />
+              <Amount
+                label="Speed"
+                unit="×"
+                value={settings.motionSpeed}
+                min={0}
+                max={3}
+                step={0.1}
+                digits={2}
+                disabled={!hasMannequin}
+                onChange={(motionSpeed) => set({ motionSpeed })}
+              />
+            </Group>
+            <ObstacleControls
+              obstacle={obstacle}
+              onChange={(next) => moveObstacle({ ...obstacle, ...next }, true)}
+            />
+            <CameraControls camera={camera} onChange={setCamera} />
+          </aside>
+        </SurfaceContent>
+      </Surface>
+    </PageContent>
+  );
+}
+
+function FileButton(props: { disabled: boolean; onFile(file: File): void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        aria-label="Garment file"
+        accept=".obj,.glb,model/gltf-binary"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) props.onFile(file);
+        }}
+      />
+      <Button variant="outline" disabled={props.disabled} onClick={() => input.current?.click()}>
+        Open OBJ or GLB file
+      </Button>
+    </>
+  );
+}
+
+function SelfCollision(props: { settings: Settings; onChange(next: Partial<Settings>): void }) {
+  const { settings, onChange } = props;
+  const id = useId();
+  return (
+    <>
+      <div className="-ml-3 flex items-center">
+        <Checkbox
+          id={id}
+          checked={settings.selfCollision}
+          onCheckedChange={(checked) => onChange({ selfCollision: checked === true })}
+        />
+        <Label htmlFor={id} className="min-h-10 flex-1 cursor-pointer">
+          Self collision
+        </Label>
+      </div>
+      <Amount
+        label="Cloth thickness"
+        unit="m"
+        value={settings.selfThickness}
+        min={0.005}
+        max={0.15}
+        step={0.005}
+        digits={3}
+        disabled={!settings.selfCollision}
+        onChange={(selfThickness) => onChange({ selfThickness })}
+      />
+    </>
+  );
+}
+
+const obstacleFields = [
+  { key: "x", label: "Obstacle X", min: limits.x[0], max: limits.x[1], step: 0.01, digits: 2 },
+  { key: "y", label: "Obstacle Y", min: limits.y[0], max: limits.y[1], step: 0.01, digits: 2 },
+  { key: "z", label: "Obstacle Z", min: limits.z[0], max: limits.z[1], step: 0.01, digits: 2 },
+  { key: "radius", label: "Radius", min: 0.05, max: 0.8, step: 0.01, digits: 2 },
+  { key: "thickness", label: "Contact distance", min: 0, max: 0.15, step: 0.005, digits: 3 },
+  { key: "length", label: "Capsule length", min: 0.1, max: 2, step: 0.02, digits: 2 },
+] as const;
+
+function ObstacleControls(props: { obstacle: Obstacle; onChange(next: Partial<Obstacle>): void }) {
+  const { obstacle, onChange } = props;
+  return (
+    <Group title="Obstacle">
+      <Pick
+        label="Shape"
+        value={obstacle.kind}
+        options={[
+          { key: "none", label: "None" },
+          { key: "sphere", label: "Sphere" },
+          { key: "capsule", label: "Capsule" },
+        ]}
+        onChange={(kind) => onChange({ kind: kind as Obstacle["kind"] })}
+      />
+      {obstacleFields.map(({ key, ...field }) => (
+        <Amount
+          key={key}
+          {...field}
+          unit="m"
+          value={obstacle[key]}
+          disabled={key === "length" ? obstacle.kind !== "capsule" : obstacle.kind === "none"}
+          onChange={(value) => onChange({ [key]: value })}
+        />
+      ))}
+    </Group>
+  );
+}
+
+function SolverFacts({ readout, obstacle }: { readout: Readout; obstacle: Obstacle }) {
+  const { selfCollision, mannequin } = readout;
+  return (
+    <Facts
+      label="Solver state"
+      facts={[
+        ["Vertices", readout.vertices],
+        ["Faces", readout.faces],
+        ["Pins", readout.pins],
+        ["Stretch constraints", readout.stretchConstraints],
+        ["Bending constraints", readout.bendingConstraints],
+        ["Largest stretch error", readout.stretchError.toExponential(2)],
+        ["Largest bending error", readout.bendingError.toExponential(2)],
+        ["Contacts solved", readout.contacts],
+        ["Friction corrections", readout.friction],
+        ["Self collision pairs", selfCollision ? selfCollision.candidates : "off"],
+        ["Self collision tests", selfCollision ? selfCollision.tests : "off"],
+        ["Self collision fixes", selfCollision ? selfCollision.projections : "off"],
+        [
+          "Mannequin",
+          mannequin ? `${mannequin.joints} joints, ${mannequin.colliders} colliders` : "none",
+        ],
+        ["Motion time", mannequin ? `${mannequin.seconds.toFixed(2)} s` : "none"],
+        ["Obstacle", obstacle.kind],
+        ["Shape hash", readout.assetFingerprint || "none"],
+      ]}
+    />
+  );
+}

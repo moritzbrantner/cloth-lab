@@ -5,13 +5,18 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  validate:
-    name: merge-ready
+  solver:
+    name: Solver
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -29,19 +34,65 @@ jobs:
         run: cargo run --locked --example performance_profile -- --smoke
       - name: Check browser WebAssembly target
         run: cargo check --locked --target wasm32-unknown-unknown
-      - name: Generate Pages snapshots
+
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: latest
+      - name: Build WebAssembly and record the reference run
+        run: ./scripts/build-wasm.sh
+      - name: Install web dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile
+      - name: Check and build the site
+        working-directory: web
+        run: bun run check
+      - name: Test the site in a browser
+        working-directory: web
         run: |
-          cargo run --locked --example pages_snapshot > /tmp/cloth-lab-frames.json
-          test -s /tmp/cloth-lab-frames.json
-      - name: Check Pages JavaScript
-        run: |
-          node --check site/app.js
-          node --check site/pin-restoration.js
-          node --check site/self_collision.js
-          node --check site/obstacle.js
-          node --check site/camera.js
-          node --check site/precision-controls.js
-      - name: Test exact numeric controls
-        run: node --test tests/precision-controls.test.cjs
-      - name: Test pin restoration provenance
-        run: node --test tests/pin-restoration.test.cjs
+          bunx playwright install --with-deps chromium
+          bun run test:browser
+      - name: Configure Pages
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - name: Upload Pages artifact
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: web/out
+
+  merge-ready:
+    name: merge-ready
+    if: ${{ always() }}
+    needs: [solver, site]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both jobs
+        run: test "${{ needs.solver.result }} ${{ needs.site.result }}" = "success success"
+
+  deploy:
+    name: Deploy Pages
+    needs: merge-ready
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
