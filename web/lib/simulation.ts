@@ -2,6 +2,7 @@ import init, {
   BrowserClothSession,
   garmentTemplateCatalog,
   mannequinAnimationCatalog,
+  runWorkload as solve,
 } from "../wasm/cloth_lab.js";
 import { type SavedPin, planPinRestoration } from "./pin-restoration";
 import { type Collider, type Fit, type Frame, type Vec3, fitTo } from "./scene";
@@ -67,6 +68,19 @@ export function loadSolver(): Promise<Catalog> {
     })),
   }));
   return catalog;
+}
+
+/** Runs one cost workload, after a pause that lets the page draw. */
+export async function runWorkload(id: string, size: number) {
+  await loadSolver();
+  await new Promise((resolve) => setTimeout(resolve));
+  const start = performance.now();
+  const values = solve(id, size);
+  const milliseconds = performance.now() - start;
+  return {
+    milliseconds,
+    counters: new Map(groups(values, 2).map(([name, value]) => [name!, Number(value)])),
+  };
 }
 
 function groups<T>(values: ArrayLike<T>, size: number): T[][] {

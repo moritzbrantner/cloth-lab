@@ -1,5 +1,7 @@
 # Performance evidence
 
+Two kinds of evidence exist. The counted workloads in `src/workloads.rs` are exact and gate CI: see `.performance/contract.json` and `scripts/performance.py`. The profile below measures time and never gates.
+
 `cloth-lab` keeps performance measurements separate from correctness gates. The reference profiler is intentionally deterministic in topology, fixed-step inputs, solver settings, and replay state, but it does not impose wall-clock pass/fail thresholds in ordinary CI.
 
 Run the real profile in a release build:

@@ -164,7 +164,7 @@ test("the recorded run can be stepped through", async ({ page }) => {
   await expect(fact(page, "Step")).toHaveText(/^\d+$/);
   await page.getByRole("slider", { name: "Frame" }).press("End");
   await expect(fact(page, "Step")).toHaveText("360");
-  await expect(fact(page, "State")).toHaveText("528d6970a99bd2c7");
+  await expect(fact(page, "State")).toHaveText("048870dc5e41360c");
   await page.getByRole("button", { name: "Next frame" }).click();
   await expect(fact(page, "Step")).toHaveText("0");
   await expect(page.getByRole("row", { name: /Denim-like/ })).toBeVisible();

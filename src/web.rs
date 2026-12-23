@@ -6,7 +6,7 @@ use crate::{
     CapsuleCollider, ClothCollider, ContactConfig, FixedStepConfig, GarmentAsset, GarmentImporter,
     GarmentSourceFormat, GarmentTemplate, GarmentTemplateAsset, GlbGarmentImporter,
     MannequinAnimation, ObjGarmentImporter, ParticleDrag, SelfCollisionConfig, SelfCollisionReport,
-    StepReport, TextilePreset, TriangleMeshCloth, Vec3,
+    StepReport, TextilePreset, TriangleMeshCloth, Vec3, Workload,
     mannequin::{MannequinAnimator, MannequinAttachment},
 };
 
@@ -59,6 +59,20 @@ pub fn garment_template_catalog() -> Vec<String> {
         catalog.push(template.summary().to_owned());
     }
     catalog
+}
+
+/// Runs a cost workload and returns its counters as name and value pairs.
+#[wasm_bindgen(js_name = runWorkload)]
+pub fn run_workload(id: &str, size: usize) -> Result<Vec<String>, JsValue> {
+    let workload = Workload::from_id(id)
+        .filter(|workload| workload.sizes().contains(&size))
+        .ok_or_else(|| JsValue::from_str("unknown workload or size"))?;
+    Ok(workload
+        .run(size)
+        .counters()
+        .into_iter()
+        .flat_map(|(name, value)| [name.to_owned(), value.to_string()])
+        .collect())
 }
 
 #[wasm_bindgen]
