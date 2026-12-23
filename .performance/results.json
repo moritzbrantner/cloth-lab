@@ -1,0 +1,196 @@
+[
+  {
+    "id": "passes",
+    "results": [
+      {
+        "broad_phase_pairs": 0,
+        "constraint_solves": 121500,
+        "contact_projections": 0,
+        "narrow_phase_tests": 0,
+        "point_steps": 23040,
+        "possible_pairs": 0,
+        "self_collision_projections": 0,
+        "size": 1,
+        "stretch_error_um": 337441
+      },
+      {
+        "broad_phase_pairs": 0,
+        "constraint_solves": 243000,
+        "contact_projections": 0,
+        "narrow_phase_tests": 0,
+        "point_steps": 23040,
+        "possible_pairs": 0,
+        "self_collision_projections": 0,
+        "size": 2,
+        "stretch_error_um": 164124
+      },
+      {
+        "broad_phase_pairs": 0,
+        "constraint_solves": 486000,
+        "contact_projections": 0,
+        "narrow_phase_tests": 0,
+        "point_steps": 23040,
+        "possible_pairs": 0,
+        "self_collision_projections": 0,
+        "size": 4,
+        "stretch_error_um": 84201
+      },
+      {
+        "broad_phase_pairs": 0,
+        "constraint_solves": 972000,
+        "contact_projections": 0,
+        "narrow_phase_tests": 0,
+        "point_steps": 23040,
+        "possible_pairs": 0,
+        "self_collision_projections": 0,
+        "size": 8,
+        "stretch_error_um": 51972
+      },
+      {
+        "broad_phase_pairs": 0,
+        "constraint_solves": 1944000,
+        "contact_projections": 0,
+        "narrow_phase_tests": 0,
+        "point_steps": 23040,
+        "possible_pairs": 0,
+        "self_collision_projections": 0,
+        "size": 16,
+        "stretch_error_um": 30869
+      },
+      {
+        "broad_phase_pairs": 0,
+        "constraint_solves": 3888000,
+        "contact_projections": 0,
+        "narrow_phase_tests": 0,
+        "point_steps": 23040,
+        "possible_pairs": 0,
+        "self_collision_projections": 0,
+        "size": 32,
+        "stretch_error_um": 16294
+      }
+    ],
+    "seed": null
+  },
+  {
+    "id": "drape",
+    "results": [
+      {
+        "broad_phase_pairs": 0,
+        "constraint_solves": 141120,
+        "contact_projections": 1728,
+        "narrow_phase_tests": 0,
+        "point_steps": 3840,
+        "possible_pairs": 0,
+        "self_collision_projections": 0,
+        "size": 8,
+        "stretch_error_um": 6349
+      },
+      {
+        "broad_phase_pairs": 0,
+        "constraint_solves": 648000,
+        "contact_projections": 15430,
+        "narrow_phase_tests": 0,
+        "point_steps": 15360,
+        "possible_pairs": 0,
+        "self_collision_projections": 0,
+        "size": 16,
+        "stretch_error_um": 15540
+      },
+      {
+        "broad_phase_pairs": 0,
+        "constraint_solves": 1523520,
+        "contact_projections": 61854,
+        "narrow_phase_tests": 0,
+        "point_steps": 34560,
+        "possible_pairs": 0,
+        "self_collision_projections": 0,
+        "size": 24,
+        "stretch_error_um": 28703
+      },
+      {
+        "broad_phase_pairs": 0,
+        "constraint_solves": 2767680,
+        "contact_projections": 136659,
+        "narrow_phase_tests": 0,
+        "point_steps": 61440,
+        "possible_pairs": 0,
+        "self_collision_projections": 0,
+        "size": 32,
+        "stretch_error_um": 18894
+      },
+      {
+        "broad_phase_pairs": 0,
+        "constraint_solves": 4380480,
+        "contact_projections": 223203,
+        "narrow_phase_tests": 0,
+        "point_steps": 96000,
+        "possible_pairs": 0,
+        "self_collision_projections": 0,
+        "size": 40,
+        "stretch_error_um": 36049
+      }
+    ],
+    "seed": null
+  },
+  {
+    "id": "layers",
+    "results": [
+      {
+        "broad_phase_pairs": 113870,
+        "constraint_solves": 72000,
+        "contact_projections": 985,
+        "narrow_phase_tests": 25583,
+        "point_steps": 2160,
+        "possible_pairs": 1728000,
+        "self_collision_projections": 2619,
+        "size": 6,
+        "stretch_error_um": 8493
+      },
+      {
+        "broad_phase_pairs": 369836,
+        "constraint_solves": 233280,
+        "contact_projections": 2494,
+        "narrow_phase_tests": 91173,
+        "point_steps": 6000,
+        "possible_pairs": 15552000,
+        "self_collision_projections": 8284,
+        "size": 10,
+        "stretch_error_um": 13007
+      },
+      {
+        "broad_phase_pairs": 836200,
+        "constraint_solves": 486720,
+        "contact_projections": 6029,
+        "narrow_phase_tests": 247882,
+        "point_steps": 11760,
+        "possible_pairs": 63598080,
+        "self_collision_projections": 10785,
+        "size": 14,
+        "stretch_error_um": 13846
+      },
+      {
+        "broad_phase_pairs": 1389356,
+        "constraint_solves": 832320,
+        "contact_projections": 13476,
+        "narrow_phase_tests": 373074,
+        "point_steps": 19440,
+        "possible_pairs": 179781120,
+        "self_collision_projections": 26187,
+        "size": 18,
+        "stretch_error_um": 19228
+      },
+      {
+        "broad_phase_pairs": 2163514,
+        "constraint_solves": 1270080,
+        "contact_projections": 24053,
+        "narrow_phase_tests": 593199,
+        "point_steps": 29040,
+        "possible_pairs": 409812480,
+        "self_collision_projections": 49365,
+        "size": 22,
+        "stretch_error_um": 24448
+      }
+    ],
+    "seed": 49415
+  }
+]

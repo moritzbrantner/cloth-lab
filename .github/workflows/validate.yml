@@ -14,9 +14,12 @@ concurrency:
   group: validate-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  PERFORMANCE_EVIDENCE_REV: d1ac2e4ee95196787e36982705a6a5b1a2099ffc
+
 jobs:
   solver:
-    name: Solver
+    name: Solver tests and costs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -32,6 +35,14 @@ jobs:
         run: cargo test --locked
       - name: Smoke performance workloads
         run: cargo run --locked --example performance_profile -- --smoke
+      - name: Compare costs with the committed results
+        run: ./scripts/performance.py check
+      - name: Write and validate performance evidence
+        run: |
+          ./scripts/performance.py evidence "$RUNNER_TEMP/evidence"
+          pipx run check-jsonschema==0.40.0 \
+            --schemafile "https://raw.githubusercontent.com/moritzbrantner/performance-evidence/$PERFORMANCE_EVIDENCE_REV/schema/performance-evidence.schema.json" \
+            "$RUNNER_TEMP"/evidence/*.json
       - name: Check browser WebAssembly target
         run: cargo check --locked --target wasm32-unknown-unknown
 

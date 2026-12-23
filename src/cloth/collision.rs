@@ -69,12 +69,12 @@ pub(super) fn solve_sphere_collision(
     let start_delta = particle.previous_position - collider.center;
     let radius_squared = effective_radius * effective_radius;
     let start_distance_squared = start_delta.length_squared();
-    if start_distance_squared <= radius_squared {
+    let projection = dot(start_delta, movement);
+    if starts_inside(start_distance_squared, radius_squared) || projection >= 0.0 {
         return None;
     }
 
-    let projection = dot(start_delta, movement);
-    let constant = start_distance_squared - radius_squared;
+    let constant = (start_distance_squared - radius_squared).max(0.0);
     let discriminant = projection * projection - movement_squared * constant;
     if discriminant < 0.0 {
         return None;
@@ -126,7 +126,7 @@ pub(super) fn solve_capsule_collision(
     let start_axis_point =
         closest_point_on_segment(particle.previous_position, collider.start, collider.end);
     let start_delta = particle.previous_position - start_axis_point;
-    if start_delta.length_squared() <= radius_squared {
+    if starts_inside(start_delta.length_squared(), radius_squared) {
         return None;
     }
 
@@ -164,6 +164,12 @@ pub(super) fn solve_capsule_collision(
         hit_axis_point + normal * effective_radius,
         normal,
     ))
+}
+
+/// A resting particle sits on the surface up to rounding and still has to be swept, or it could
+/// pass through the collider.
+fn starts_inside(distance_squared: f64, radius_squared: f64) -> bool {
+    distance_squared < radius_squared * (1.0 - 1.0e-9)
 }
 
 fn project_particle(

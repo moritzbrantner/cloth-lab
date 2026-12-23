@@ -92,7 +92,7 @@ See [docs/garment-formats.md](docs/garment-formats.md) for the format rationale 
 - Evaluate SIMD and GPU solving only against exact or explicitly bounded correctness evidence.
 - Add cloth LOD experiments only after a stable high-quality reference solver exists.
 
-**Progress:** a deterministic reference performance profile now keeps five stable lanes: one- versus eight-iteration reference stepping, rigid collision against the same reference sheet, and a layered self-collision workload paired with an identical no-self-collision control. Every timing sample starts from the same fixture and must replay to the same state fingerprint. CI runs only a small functional smoke of these workloads; wall-clock measurements remain release-mode evidence rather than pass/fail gates.
+**Progress:** a deterministic reference performance profile now keeps five stable lanes: one- versus eight-iteration reference stepping, rigid collision against the same reference sheet, and a layered self-collision workload paired with an identical no-self-collision control. Every timing sample starts from the same fixture and must replay to the same state fingerprint. CI runs only a small functional smoke of these workloads; wall-clock measurements remain release-mode evidence rather than pass/fail gates. Three seeded workloads also count constraint solves, contacts, and self-collision pairs; CI compares these counts exactly with the committed baseline.
 
 **Next:** capture and compare release-mode baseline measurements on a stable environment, identify the strongest measured cost rather than assuming the hotspot, and make the first optimization against that lane while preserving the paired control, replay fingerprint, and existing correctness fixtures.
 

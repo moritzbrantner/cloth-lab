@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 const pages = [
   { label: "Garments", href: "/" },
   { label: "Reference run", href: "/reference/" },
+  { label: "Costs", href: "/costs/" },
 ];
 
 export function SiteFrame({ children }: { children: ReactNode }) {

@@ -15,6 +15,7 @@ mod self_collision;
 mod template;
 #[cfg(target_arch = "wasm32")]
 mod web;
+mod workloads;
 
 pub use cloth::{
     BendingConstraint, CapsuleCollider, Cloth, ClothCollider, ClothError, ClothInteractionError,
@@ -37,3 +38,4 @@ pub use self_collision::{
 pub use template::{GarmentTemplate, GarmentTemplateAsset, GarmentTemplateError};
 #[cfg(target_arch = "wasm32")]
 pub use web::{BrowserClothSession, garment_template_catalog, mannequin_animation_catalog};
+pub use workloads::{Workload, WorkloadCost};

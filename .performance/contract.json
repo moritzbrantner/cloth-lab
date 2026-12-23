@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 2,
+  "suite": "cloth-lab/solver-cost",
+  "description": "Deterministic work of the cloth solver. Every value is a count, or a length rounded to a micrometre, and must equal the committed results exactly.",
+  "scenarios": [
+    {
+      "id": "passes",
+      "kind": "scaling",
+      "description": "A one metre sheet of 256 points hangs from two corners for 90 steps, with 1 to 32 solver passes per step.",
+      "dimensions": {
+        "passes": "1+2+4+8+16+32",
+        "points": 256,
+        "steps": 90
+      },
+      "correctnessEvidence": [
+        "the solver agrees with an independent implementation in tests/properties.rs"
+      ],
+      "metrics": [
+        {
+          "name": "constraint_solves",
+          "unit": "operations",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "stretch_error_um",
+          "unit": "micrometres",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        }
+      ]
+    },
+    {
+      "id": "drape",
+      "kind": "scaling",
+      "description": "A one metre sheet of 64 to 1,600 points falls on a ball for 60 steps, with 8 passes per step.",
+      "dimensions": {
+        "points per side": "8+16+24+32+40",
+        "steps": 60
+      },
+      "correctnessEvidence": [
+        "no free point ends a step inside an obstacle, in tests/properties.rs"
+      ],
+      "metrics": [
+        {
+          "name": "constraint_solves",
+          "unit": "operations",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "contact_projections",
+          "unit": "operations",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "stretch_error_um",
+          "unit": "micrometres",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        }
+      ]
+    },
+    {
+      "id": "layers",
+      "kind": "scaling",
+      "description": "Two one metre sheets with seeded wrinkles fall on a ball for 30 steps with self collision, with 8 passes per step.",
+      "dimensions": {
+        "points per side": "6+10+14+18+22",
+        "steps": 30,
+        "seed": 49415
+      },
+      "correctnessEvidence": [
+        "self collision reacts exactly when a brute-force search finds a contact, in tests/properties.rs"
+      ],
+      "metrics": [
+        {
+          "name": "constraint_solves",
+          "unit": "operations",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "broad_phase_pairs",
+          "unit": "pairs",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "narrow_phase_tests",
+          "unit": "operations",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "self_collision_projections",
+          "unit": "operations",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "stretch_error_um",
+          "unit": "micrometres",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        }
+      ]
+    }
+  ]
+}
