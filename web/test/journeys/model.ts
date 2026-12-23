@@ -17,7 +17,7 @@ const lab = (garment: string, fabric: string): Shown => ({
   obstacle: garment === "sheet" ? "capsule" : "none",
   mannequin: garment !== "sheet",
 });
-const costs = (pressed: string, charts: string[], last: string[]): Shown => ({
+const benchmarks = (pressed: string, charts: string[], last: string[]): Shown => ({
   heading: "What the solver costs",
   pressed,
   charts,
@@ -31,9 +31,13 @@ export const addresses: Record<string, Shown> = {
   "/?fabric=denim-like": lab("t-shirt", "denim-like"),
   "/?garment=sheet&fabric=denim-like": lab("sheet", "denim-like"),
   "/reference/": { heading: "One recorded run" },
-  "/costs/": costs("Solver passes", ["Stretch", "Work"], ["32", "16.3", "3,888,000"]),
-  "/costs/?workload=drape": costs("Finer cloth", ["Work", "Contact"], ["40", "4,380,480"]),
-  "/costs/?workload=layers": costs(
+  "/benchmarks/": benchmarks("Solver passes", ["Stretch", "Work"], ["32", "16.3", "3,888,000"]),
+  "/benchmarks/?workload=drape": benchmarks(
+    "Finer cloth",
+    ["Work", "Contact"],
+    ["40", "4,380,480"],
+  ),
+  "/benchmarks/?workload=layers": benchmarks(
     "Self collision",
     ["Point and triangle pairs"],
     ["22", "409,812,480"],
@@ -50,14 +54,14 @@ export type Event =
 export const events: Event[] = [
   { type: "OPEN", link: "Garments", to: "/" },
   { type: "OPEN", link: "Reference run", to: "/reference/" },
-  { type: "OPEN", link: "Costs", to: "/costs/" },
+  { type: "OPEN", link: "Benchmarks", to: "/benchmarks/" },
   { type: "SELECT", control: "Garment", value: "t-shirt" },
   { type: "SELECT", control: "Garment", value: "sheet" },
   { type: "SELECT", control: "Fabric", value: "cotton-like" },
   { type: "SELECT", control: "Fabric", value: "denim-like" },
-  { type: "WORKLOAD", button: "Solver passes", to: "/costs/" },
-  { type: "WORKLOAD", button: "Finer cloth", to: "/costs/?workload=drape" },
-  { type: "WORKLOAD", button: "Self collision", to: "/costs/?workload=layers" },
+  { type: "WORKLOAD", button: "Solver passes", to: "/benchmarks/" },
+  { type: "WORKLOAD", button: "Finer cloth", to: "/benchmarks/?workload=drape" },
+  { type: "WORKLOAD", button: "Self collision", to: "/benchmarks/?workload=layers" },
   { type: "PAUSE" },
   { type: "STEP" },
   { type: "PLAY" },
@@ -102,7 +106,7 @@ const to = (event: Event) => ("to" in event ? event.to : "");
 const roomFor = (context: Context, next: string) =>
   next === address(context) || context.at + 1 < depth;
 const onLab = (context: Context) => path(address(context)) === "/";
-const onCosts = (context: Context) => path(address(context)) === "/costs/";
+const onBenchmarks = (context: Context) => path(address(context)) === "/benchmarks/";
 
 export const machine = site.createMachine({
   context: { history: ["/"], at: 0, paused: false, ran: false },
@@ -122,7 +126,7 @@ export const machine = site.createMachine({
       ),
     },
     WORKLOAD: {
-      guard: ({ context, event }) => onCosts(context) && roomFor(context, event.to),
+      guard: ({ context, event }) => onBenchmarks(context) && roomFor(context, event.to),
       actions: move((context, event) => visit(context, to(event))),
     },
     PAUSE: {
@@ -139,7 +143,7 @@ export const machine = site.createMachine({
       actions: move((context) => ({ ...context, paused: false })),
     },
     RUN: {
-      guard: ({ context }) => onCosts(context) && !context.ran,
+      guard: ({ context }) => onBenchmarks(context) && !context.ran,
       actions: move((context) => ({ ...context, ran: true })),
     },
     BACK: {

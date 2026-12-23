@@ -25,7 +25,7 @@ bun run dev
 
 ## Performance evidence
 
-`scripts/performance.py check` counts the solver's work on named workloads and compares it with [.performance/results.json](.performance/results.json). The counts are the same on every machine, so CI requires an exact match, and the [costs page](https://moritzbrantner.github.io/cloth-lab/costs/) can repeat them in a browser. After an intended change, run `scripts/performance.py update` and explain the difference in the pull request.
+`scripts/performance.py check` counts the solver's work on named workloads and compares it with [.performance/results.json](.performance/results.json). The counts are the same on every machine, so CI requires an exact match, and the [benchmarks page](https://moritzbrantner.github.io/cloth-lab/benchmarks/) can repeat them in a browser. After an intended change, run `scripts/performance.py update` and explain the difference in the pull request.
 
 For wall-clock times, run `cargo run --locked --release --example performance_profile`. It keeps whole-step, repeated-constraint, rigid-collision, and self-collision workloads paired so incremental costs remain visible without exposing benchmark-only solver authority. See [docs/performance.md](docs/performance.md) for the workload and comparability rules.
 

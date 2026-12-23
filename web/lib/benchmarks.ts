@@ -77,15 +77,9 @@ export const workloadTexts: Record<
   },
 };
 
-/** What a counter reads as: lengths in millimetres, everything else as it is. */
+/** What a counter reads as: lengths in millimetres with one decimal, everything else as it is. */
 export const shown = (row: Row, counter: Counter) =>
-  counter === "stretch_error_um" ? row[counter] / 1000 : row[counter];
-
-/** Smallest 1, 2, 3 or 5 times a power of ten that covers the value. */
-export function niceMaximum(value: number): number {
-  const power = 10 ** Math.floor(Math.log10(Math.max(1, value)));
-  return [1, 2, 3, 5, 10].map((step) => step * power).find((candidate) => candidate >= value)!;
-}
+  counter === "stretch_error_um" ? Math.round(row[counter] / 100) / 10 : row[counter];
 
 export type LiveRow = { size: number; milliseconds: number; matches: boolean };
 
