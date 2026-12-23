@@ -9,7 +9,7 @@ Cloth Lab reuses renderer-independent animation semantics from
   keyframe/clip sampling, loop semantics, and parent-before-child hierarchy evaluation.
 - Cloth Lab owns cloth simulation, garment fixtures, cloth/body collision adaptation,
   and the mapping from garment attachment particles to semantic humanoid joints.
-- The Pages browser renders collider descriptors and forwards animation controls. It
+- The site renders collider descriptors and forwards animation controls. It
   does not evaluate animation poses or author collision results.
 
 The current mannequin is a Cloth Lab collision approximation of a humanoid rig rather

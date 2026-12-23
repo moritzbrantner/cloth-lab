@@ -21,3 +21,9 @@
 - Performance changes require measurements without weakening correctness or replay guarantees.
 - Do not claim real-world textile accuracy without corresponding material data and validation.
 - Keep self-collision, tearing, sewing, GPU solving, and advanced material models out of earlier slices unless their prerequisites are complete.
+
+## Website
+
+- `web/` uses the stack shared by all labs: a Next.js static export with React, TypeScript, Tailwind 4 and `@moritzbrantner/ui`, and Bun for installs, scripts and unit tests. The shared frame is described in [project sites](https://github.com/moritzbrantner/ui/blob/main/docs/project-sites.md).
+- `scripts/build-wasm.sh` generates `web/wasm/`: the solver bindings and the recorded reference run. It takes the `wasm-bindgen` version from `Cargo.toml`.
+- Drawing goes through `@moritzbrantner/three-d-renderer`. Do not add a second renderer or a simulation rule in TypeScript.
