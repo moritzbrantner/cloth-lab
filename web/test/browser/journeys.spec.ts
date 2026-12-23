@@ -100,7 +100,7 @@ for (const [index, journey] of journeys.entries()) {
 }
 
 test("a broken link shows the default instead of failing", async ({ page }) => {
-  await page.goto("costs/?workload=nope");
+  await page.goto("benchmarks/?workload=nope");
   await expect(main(page).locator('[aria-pressed="true"]')).toHaveText("Solver passes");
   await page.goto("./?garment=nope&fabric=nope");
   await expect(page.getByRole("combobox", { name: "Fabric" })).toHaveValue("cotton-like");

@@ -169,3 +169,20 @@ test("the recorded run can be stepped through", async ({ page }) => {
   await expect(fact(page, "Step")).toHaveText("0");
   await expect(page.getByRole("row", { name: /Denim-like/ })).toBeVisible();
 });
+
+test("a benchmark chart reads out the numbers of the table", async ({ page }) => {
+  await page.goto("benchmarks/?workload=layers");
+  const surface = page.getByRole("region", { name: "Point and triangle pairs" });
+  const legend = surface.locator("figcaption");
+
+  for (const line of await surface.locator("polyline").all()) {
+    await expect(line).not.toHaveCSS("stroke", "none");
+  }
+  await surface.getByRole("slider").press("Home");
+  await expect(legend).toContainText("Points per side 6");
+  await surface.getByRole("slider").press("End");
+  await expect(legend).toContainText("Points per side 22");
+  const counts = await page.getByRole("row").last().locator("td").allInnerTexts();
+  expect(counts).toHaveLength(5);
+  for (const count of counts.slice(1, 4)) await expect(legend).toContainText(count);
+});

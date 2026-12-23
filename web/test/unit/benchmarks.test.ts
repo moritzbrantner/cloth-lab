@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import contract from "../../../.performance/contract.json";
-import { browserName, workloadTexts, workloads } from "../../lib/costs";
+import { browserName, workloadTexts, workloads } from "../../lib/benchmarks";
 
 test("the page explains every declared workload and charts only declared counters", () => {
   const ids = workloads.map(({ id }) => id);

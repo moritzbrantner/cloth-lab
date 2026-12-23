@@ -1,14 +1,8 @@
 "use client";
 
+import { ChartLines } from "@moritzbrantner/charts/plain";
+import { Table, type TableColumnDef } from "@moritzbrantner/tables/table";
 import { Button } from "@moritzbrantner/ui/components/stable/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@moritzbrantner/ui/components/stable/table";
 import {
   PageContent,
   PageDescription,
@@ -24,35 +18,38 @@ import {
 import { Suspense, useState } from "react";
 
 import {
+  type Counter,
   type LiveRow,
+  type Row,
   type Workload,
   browserName,
   runHere,
   shown,
   workloadTexts,
   workloads,
-} from "../lib/costs";
+} from "../lib/benchmarks";
 import { useQuery } from "../lib/query";
-import { CostChart, number } from "./cost-chart";
 
 const source = "https://github.com/moritzbrantner/cloth-lab/blob/main/src/workloads.rs";
+const number = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
+const unit = (counter: Counter) => (counter === "stretch_error_um" ? " mm" : "");
 
-export function Costs() {
+export function Benchmarks() {
   return (
-    <Suspense fallback={<CostView show={() => {}} />}>
-      <LinkedCosts />
+    <Suspense fallback={<BenchmarkView show={() => {}} />}>
+      <LinkedBenchmarks />
     </Suspense>
   );
 }
 
-function LinkedCosts() {
+function LinkedBenchmarks() {
   const [query, setQuery] = useQuery();
   return (
-    <CostView id={query.get("workload")} show={(workload) => setQuery({ workload }, "push")} />
+    <BenchmarkView id={query.get("workload")} show={(workload) => setQuery({ workload }, "push")} />
   );
 }
 
-function CostView({ id, show }: { id?: string | null; show(id: string | undefined): void }) {
+function BenchmarkView({ id, show }: { id?: string | null; show(id: string | undefined): void }) {
   const workload = workloads.find((entry) => entry.id === id) ?? workloads[0]!;
   const texts = workloadTexts[workload.id]!;
   return (
@@ -87,12 +84,22 @@ function CostView({ id, show }: { id?: string | null; show(id: string | undefine
               <SurfaceDescription>{chart.description}</SurfaceDescription>
             </SurfaceHeader>
             <SurfaceContent className={texts.charts.length > 1 ? undefined : "max-w-3xl"}>
-              <CostChart rows={workload.results} chart={chart} size={texts.size} />
+              <ChartLines
+                ariaLabel={`${chart.title} by ${texts.size.toLowerCase()}. The table below has every value.`}
+                formatValue={(value) => number.format(value) + unit(chart.series[0]!.counter)}
+                series={chart.series.map(({ counter, label }) => ({
+                  id: counter,
+                  label,
+                  points: workload.results.map((row) => ({ x: row.size, y: shown(row, counter) })),
+                }))}
+                xLabel={texts.size}
+                yScale={chart.logarithmic ? "log" : "linear"}
+              />
             </SurfaceContent>
           </Surface>
         ))}
       </SectionGrid>
-      <CostTable key={workload.id} workload={workload} />
+      <CountTable key={workload.id} workload={workload} />
       <p className="text-sm text-muted-foreground">
         <a className="underline" href={source}>
           Read the workloads
@@ -102,12 +109,30 @@ function CostView({ id, show }: { id?: string | null; show(id: string | undefine
   );
 }
 
-function CostTable({ workload }: { workload: Workload }) {
+function CountTable({ workload }: { workload: Workload }) {
   const [live, setLive] = useState<LiveRow[]>([]);
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState(false);
   const texts = workloadTexts[workload.id]!;
-  const columns = texts.charts.flatMap((chart) => chart.series);
+  const columns: TableColumnDef<Row>[] = [
+    { id: "size", header: texts.size, accessor: "size" },
+    ...texts.charts
+      .flatMap((chart) => chart.series)
+      .map(({ counter, label }): TableColumnDef<Row> => ({
+        id: counter,
+        header: unit(counter) ? `${label} (mm)` : label,
+        accessor: (row) => shown(row, counter),
+        align: "end",
+        cell: ({ value }) => number.format(Number(value)),
+      })),
+    {
+      id: "time",
+      header: "Time here",
+      accessor: (_, index) => live[index]?.milliseconds,
+      align: "end",
+      cell: ({ value }) => (value === undefined ? "not run" : `${number.format(Number(value))} ms`),
+    },
+  ];
   const run = async () => {
     setLive([]);
     setProblem(false);
@@ -138,37 +163,13 @@ function CostTable({ workload }: { workload: Workload }) {
                   : "Some counts differ from the committed ones."}
         </p>
       </div>
-      <div className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{texts.size}</TableHead>
-              {columns.map(({ counter, label }) => (
-                <TableHead key={counter} className="text-right">
-                  {label}
-                  {counter === "stretch_error_um" ? " (mm)" : ""}
-                </TableHead>
-              ))}
-              <TableHead className="text-right">Time here</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {workload.results.map((row, index) => (
-              <TableRow key={row.size} className="tabular-nums">
-                <TableCell>{row.size}</TableCell>
-                {columns.map(({ counter }) => (
-                  <TableCell key={counter} className="text-right">
-                    {number.format(shown(row, counter))}
-                  </TableCell>
-                ))}
-                <TableCell className="text-right">
-                  {live[index] ? `${number.format(live[index].milliseconds)} ms` : "not run"}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+      <Table
+        ariaLabel="All counts"
+        columns={columns}
+        density="compact"
+        rowKey="size"
+        rows={workload.results}
+      />
       {done ? (
         <p className="text-sm text-muted-foreground">
           Times measured once in {browserName(navigator.userAgent)}.
