@@ -30,7 +30,15 @@ import { CameraControls, Facts } from "./controls";
 import { ClothViewport, ReloadButton } from "./viewport";
 
 const small = (value: number) => value.toExponential(2);
+const millimetres = (metres: number) => `${(metres * 1000).toFixed(1)} mm`;
+const centimetres = (metres: number) => `${(metres * 100).toFixed(1)} cm`;
 const nameOf = (preset: string) => preset[0]!.toUpperCase() + preset.slice(1);
+
+function fabricConclusion(presets: Run["presetSummaries"]) {
+  const byDrop = presets.toSorted((a, b) => b.bottomMiddleY - a.bottomMiddleY);
+  const [least, most] = [byDrop[0]!, byDrop.at(-1)!];
+  return `${nameOf(least.name)} cloth sags least and ${most.name} cloth most: the middle of the lower edge drops ${centimetres(-least.bottomMiddleY)} and ${centimetres(-most.bottomMiddleY)}.`;
+}
 
 export function ReferenceRun() {
   const [run, setRun] = useState<{ data: Run; frames: Frame[] } | null>(null);
@@ -42,6 +50,7 @@ export function ReferenceRun() {
   const count = run?.frames.length ?? 0;
 
   useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setPlaying(false);
     loadReferenceRun().then(
       (data) => setRun({ data, frames: referenceFrames(data) }),
       () => setFailed(true),
@@ -71,7 +80,8 @@ export function ReferenceRun() {
         <div className="grid gap-1">
           <PageTitle>One recorded run</PageTitle>
           <PageDescription>
-            A cotton-like sheet falls on a capsule. The build records it with the native solver.
+            A cotton-like sheet, held at two corners, falls on a capsule. The native solver records
+            it for every build, so a change in its results shows here.
           </PageDescription>
         </div>
       </PageHeader>
@@ -125,8 +135,8 @@ export function ReferenceRun() {
                   facts={[
                     ["Step", shown.step],
                     ["State", shown.fingerprint],
-                    ["Largest stretch error", small(shown.maxStretchError)],
-                    ["Largest shear error", small(shown.maxShearError)],
+                    ["Largest stretch error", millimetres(shown.maxStretchError)],
+                    ["Largest shear error", millimetres(shown.maxShearError)],
                     ["Largest bending error", small(shown.maxBendingError)],
                     ["Contacts solved", shown.collisionProjections],
                     ["Friction corrections", shown.frictionCorrections],
@@ -134,6 +144,9 @@ export function ReferenceRun() {
                 />
               </div>
             ) : null}
+            <p className="text-sm text-muted-foreground">
+              State is a checksum of every point. Two runs with the same state are identical.
+            </p>
             <CameraControls camera={camera} onChange={setCamera} />
           </aside>
         </SurfaceContent>
@@ -142,20 +155,21 @@ export function ReferenceRun() {
         <Surface aria-labelledby="fabrics-title" className="grid gap-4">
           <SurfaceHeader>
             <SurfaceTitle id="fabrics-title">Four fabrics, same test</SurfaceTitle>
-            <SurfaceDescription>
-              Each fabric is a set of solver settings. None is fitted to a measured textile.
-            </SurfaceDescription>
+            <SurfaceDescription>{fabricConclusion(run.data.presetSummaries)}</SurfaceDescription>
           </SurfaceHeader>
-          <SurfaceContent className="overflow-x-auto">
+          <SurfaceContent className="grid grid-cols-1 gap-3">
+            <p className="text-sm text-muted-foreground sm:hidden">
+              Scroll the table sideways for the solver settings.
+            </p>
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Fabric</TableHead>
+                  <TableHead className="text-right">Drop</TableHead>
+                  <TableHead className="text-right">Largest stretch</TableHead>
+                  <TableHead className="text-right">Friction</TableHead>
                   <TableHead className="text-right">Stretch compliance</TableHead>
                   <TableHead className="text-right">Bending compliance</TableHead>
-                  <TableHead className="text-right">Friction</TableHead>
-                  <TableHead className="text-right">Largest stretch error</TableHead>
-                  <TableHead className="text-right">Lower edge height</TableHead>
                   <TableHead>State</TableHead>
                 </TableRow>
               </TableHeader>
@@ -163,18 +177,25 @@ export function ReferenceRun() {
                 {run.data.presetSummaries.map((preset) => (
                   <TableRow key={preset.name} className="tabular-nums">
                     <TableCell>{nameOf(preset.name)}</TableCell>
+                    <TableCell className="text-right">
+                      {centimetres(-preset.bottomMiddleY)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {millimetres(preset.maxStretchError)}
+                    </TableCell>
+                    <TableCell className="text-right">{preset.frictionCoefficient}</TableCell>
                     <TableCell className="text-right">{small(preset.stretchCompliance)}</TableCell>
                     <TableCell className="text-right">{small(preset.bendingCompliance)}</TableCell>
-                    <TableCell className="text-right">{preset.frictionCoefficient}</TableCell>
-                    <TableCell className="text-right">{small(preset.maxStretchError)}</TableCell>
-                    <TableCell className="text-right">
-                      {preset.bottomMiddleY.toFixed(3)} m
-                    </TableCell>
                     <TableCell className="font-mono text-xs">{preset.fingerprint}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
+            <p className="text-sm text-muted-foreground">
+              Measured on a sheet of 6 by 6 points after 240 steps. Compliance is how easily the
+              solver lets the cloth give, in metres per newton for stretching. The fabrics are sets
+              of such settings; none is fitted to a real textile.
+            </p>
           </SurfaceContent>
         </Surface>
       ) : null}
