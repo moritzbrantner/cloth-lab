@@ -90,6 +90,7 @@ const solverKeys = [
 ] as const satisfies (keyof Settings)[];
 
 const startColumns = 14;
+const largestFile = 5_000_000;
 /** Above this, one step with self collision can block the page for seconds. */
 const selfCollisionLimit = 2500;
 
@@ -148,6 +149,8 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   const [problem, setProblem] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [upload, setUpload] = useState<Upload | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [columns, setColumns] = useState(startColumns);
   const [settings, setSettings] = useState(startSettings);
   const [obstacle, setObstacle] = useState(startObstacle);
@@ -164,7 +167,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   const [slow, setSlow] = useState(false);
   const [frames] = useState(() => new Feed<Frame>());
 
-  const simulation = useRef<{ current: Simulation; shape: string } | null>(null);
+  const simulation = useRef<{ current: Simulation; shape: string | Upload } | null>(null);
   /** Set once the visitor changes the obstacle. Until then every garment brings its own. */
   const ownObstacle = useRef<Obstacle | null>(null);
   const latest = useRef(settings);
@@ -204,7 +207,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   useEffect(() => {
     if (!garmentKey) return;
     const source: Source = upload ?? { kind: "template", key: garmentKey, columns };
-    const shape = upload ? `upload ${upload.name}` : `${garmentKey} ${columns} ${fresh}`;
+    const shape = upload ?? `${garmentKey} ${columns} ${fresh}`;
     const old = simulation.current;
     let next: Simulation | undefined;
     try {
@@ -345,12 +348,40 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   async function openFile(file: File) {
     const format = file.name.toLowerCase().split(".").at(-1);
     if (format !== "obj" && format !== "glb") {
-      setProblem("Choose an OBJ file or a self-contained GLB file.");
+      setFileProblem(`${file.name} is not an OBJ or GLB file.`);
       return;
     }
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    setPlaying(false);
-    setUpload({ kind: "upload", name: file.name, format, bytes });
+    if (file.size > largestFile) {
+      setFileProblem(`${file.name} is larger than 5 MB. Export the garment with fewer points.`);
+      return;
+    }
+    setFileProblem(null);
+    setOpening(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // Reading a large file blocks the page, so the button must change first.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const next: Upload = { kind: "upload", name: file.name, format, bytes };
+      // A file that does not work must not replace the garment on screen.
+      const trial = new Simulation(next, choice.fabric);
+      const points = trial.frame.positions.length;
+      trial.free();
+      if (points > selfCollisionLimit) set({ selfCollision: false });
+      setPlaying(false);
+      setTool("pin");
+      setUpload(next);
+    } catch (error) {
+      setFileProblem(`${file.name} could not be opened: ${reasonOf(error)}.`);
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  function closeFile() {
+    setUpload(null);
+    setFileProblem(null);
+    setTool("drag");
+    setPlaying(!prefersStill());
   }
 
   const set = (next: Partial<Settings>) => setSettings({ ...settings, ...next });
@@ -489,6 +520,11 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                 fewer points or turn off self collision.
               </p>
             ) : null}
+            {readout?.pins === 0 && upload ? (
+              <p className="text-sm">
+                Nothing holds this garment yet. Pin a point or two, then press Play.
+              </p>
+            ) : null}
             {readout?.pins === 0 && !upload ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                 <p>No pin holds the cloth, so it can fall out of view.</p>
@@ -511,16 +547,32 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
               ]}
               onChange={(key) => {
                 if (key === "upload") return;
-                setUpload(null);
+                if (upload) closeFile();
                 choose({ ...choice, garment: key });
               }}
             />
             <p className="-mt-2 text-sm text-muted-foreground">
               {upload
-                ? "Only the shape comes from the file, not seams or fabric."
+                ? "Only the shape comes from the file, not its seams, fabric or colours."
                 : garment?.summary}
             </p>
-            <FileButton onFile={openFile} disabled={!ready} />
+            <div className="grid gap-2">
+              <FileButton onFile={openFile} disabled={!ready || opening} opening={opening} />
+              {upload ? (
+                <Button variant="outline" onClick={closeFile}>
+                  Back to the {garment?.label ?? "sample"}
+                </Button>
+              ) : null}
+              {fileProblem ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {fileProblem}
+                </p>
+              ) : null}
+              <p className="text-sm text-muted-foreground">
+                Up to 5 MB, one unit is one metre, no animation or skeleton. The file stays on your
+                device.
+              </p>
+            </div>
             <Pick
               label="Fabric"
               value={choice.fabric}
@@ -639,7 +691,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   );
 }
 
-function FileButton(props: { disabled: boolean; onFile(file: File): void }) {
+function FileButton(props: { disabled: boolean; opening: boolean; onFile(file: File): void }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -656,7 +708,7 @@ function FileButton(props: { disabled: boolean; onFile(file: File): void }) {
         }}
       />
       <Button variant="outline" disabled={props.disabled} onClick={() => input.current?.click()}>
-        Open OBJ or GLB file
+        {props.opening ? "Opening the file" : "Open your own OBJ or GLB file"}
       </Button>
     </>
   );

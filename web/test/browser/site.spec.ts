@@ -25,6 +25,8 @@ const fact = (page: Page, name: string) =>
   page.getByText(name, { exact: true }).locator("xpath=following-sibling::dd");
 const status = (page: Page) => page.getByRole("status");
 
+const alert = (page: Page) => page.getByRole("main").getByRole("alert");
+
 /** Opens a page with the solver paused at step 0. */
 async function openPaused(page: Page, address = "./") {
   await page.goto(address);
@@ -167,7 +169,15 @@ test("a garment file opens and a wrong file is explained", async ({ page }) => {
   await expect(fact(page, "Vertices")).toHaveText("4");
   await expect(page.getByRole("combobox", { name: "Garment" })).toHaveValue("upload");
   await file.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
-  await expect(status(page)).toHaveText("Choose an OBJ file or a self-contained GLB file.");
+  await expect(alert(page)).toHaveText("notes.txt is not an OBJ or GLB file.");
+  const broken = { name: "broken.obj", mimeType: "text/plain", buffer: Buffer.from("v 0 0") };
+  await file.setInputFiles(broken);
+  await expect(alert(page)).toHaveText(
+    "broken.obj could not be opened: invalid OBJ vertex at line 1.",
+  );
+  await expect(fact(page, "Vertices")).toHaveText("4");
+  await page.getByRole("button", { name: "Back to the T-shirt" }).click();
+  await expect(fact(page, "Mannequin")).toContainText("joints");
   await page.getByRole("combobox", { name: "Garment" }).selectOption("skirt");
   await expect(fact(page, "Vertices")).not.toHaveText("4");
 });
