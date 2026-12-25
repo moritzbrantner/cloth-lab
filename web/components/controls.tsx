@@ -91,8 +91,10 @@ export function Pick(props: {
 
 export function Group(props: { title: string; open?: boolean; children: ReactNode }) {
   return (
-    <details open={props.open} className="border-t border-border pt-3">
-      <summary className="min-h-8 cursor-pointer text-sm font-medium">{props.title}</summary>
+    <details open={props.open} className="border-t border-border pt-1">
+      <summary className="min-h-10 cursor-pointer py-2.5 text-sm font-medium">
+        {props.title}
+      </summary>
       <div className="grid gap-4 pt-3 pb-1">{props.children}</div>
     </details>
   );
@@ -110,6 +112,7 @@ export function CameraControls(props: { camera: Camera; onChange(camera: Camera)
   const { camera, onChange } = props;
   return (
     <Group title="Camera">
+      <p className="text-sm text-muted-foreground">Dragging in the view turns it too.</p>
       {cameraFields.map(({ key, ...field }) => (
         <Amount
           key={key}

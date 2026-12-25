@@ -235,7 +235,7 @@ export class Viewport {
     return best;
   }
 
-  hitsObstacle(point: Point): boolean {
+  hitsObstacle(point: Point, margin: number): boolean {
     const obstacle = this.#frame?.obstacle;
     if (!obstacle || !this.#lens) return false;
     const [start, end] = [this.at(obstacle.start), this.at(obstacle.end)];
@@ -245,7 +245,9 @@ export class Viewport {
     const share = Math.min(1, Math.max(0, along));
     const reach =
       (obstacle.radius + obstacle.thickness) * this.#lens.scaleAt(obstacleCenter(obstacle));
-    return Math.hypot(point.x - start.x - dx * share, point.y - start.y - dy * share) <= reach + 12;
+    return (
+      Math.hypot(point.x - start.x - dx * share, point.y - start.y - dy * share) <= reach + margin
+    );
   }
 
   /** Follows a pointer in the plane that faces the viewer. */

@@ -101,7 +101,7 @@ test("pins can be added, moved, kept over a fabric change and cleared", async ({
   await restartPaused(page);
   const pins = fact(page, "Pins");
   const before = Number(await pins.innerText());
-  await page.getByRole("combobox", { name: "Pointer" }).selectOption("pin");
+  await page.getByRole("button", { name: "Set pins" }).click();
   const view = page.getByRole("img", { name: "Simulated garment" });
   const box = (await view.boundingBox())!;
   const [x, y] = [box.x + box.width * 0.5, box.y + box.height * 0.42];
@@ -114,6 +114,8 @@ test("pins can be added, moved, kept over a fabric change and cleared", async ({
   await expect(pins).toHaveText(String(before + 1));
   await page.getByRole("button", { name: "Clear pins" }).click();
   await expect(pins).toHaveText("0");
+  await page.getByRole("button", { name: "Put the pins back" }).click();
+  await expect(pins).toHaveText(String(before));
 });
 
 test("pulling the cloth changes its state", async ({ page }) => {

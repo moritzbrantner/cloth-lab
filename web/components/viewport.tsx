@@ -19,7 +19,7 @@ export function ClothViewport(props: {
   onCamera(camera: Camera): void;
   debug: DebugView;
   selected?: number | "obstacle" | null;
-  onPress?(view: Viewport, point: Point): Drag;
+  onPress?(view: Viewport, point: Point, touch: boolean): Drag;
   /** Shown over the view while there is nothing to draw yet. */
   message?: ReactNode;
   className?: string;
@@ -102,7 +102,7 @@ export function ClothViewport(props: {
           const view = viewRef.current;
           if (!view || !frames.value || dragRef.current) return;
           const from = at(event);
-          const drag = props.onPress?.(view, from) ?? null;
+          const drag = props.onPress?.(view, from, event.pointerType === "touch") ?? null;
           dragRef.current = { pointer: event.pointerId, drag, from, camera };
           event.currentTarget.setPointerCapture(event.pointerId);
         }}

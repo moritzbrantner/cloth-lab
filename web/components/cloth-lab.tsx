@@ -36,14 +36,40 @@ const fabrics = [
   { key: "leather-like", label: "Leather-like" },
 ];
 
-const debugViews: { key: DebugView; label: string }[] = [
-  { key: "surface", label: "Surface" },
-  { key: "wireframe", label: "Wireframe" },
-  { key: "constraints", label: "Constraints" },
-  { key: "normals", label: "Normals" },
+const debugViews: { key: DebugView; label: string; hint: string }[] = [
+  { key: "surface", label: "Surface", hint: "The cloth as a shaded surface." },
+  { key: "wireframe", label: "Wireframe", hint: "The triangles the cloth is made of." },
+  {
+    key: "constraints",
+    label: "Constraints",
+    hint: "Blue lines resist stretching, orange lines resist folding.",
+  },
+  { key: "normals", label: "Normals", hint: "Short lines show which way the cloth faces." },
 ];
 
 type Tool = "drag" | "pin" | "unpin" | "obstacle" | "camera";
+
+const tools: { key: Tool; label: string; hint: string }[] = [
+  { key: "drag", label: "Pull cloth", hint: "Drag the cloth to pull it." },
+  {
+    key: "pin",
+    label: "Set pins",
+    hint: "Press on the cloth to fix a point in place. Drag a pin, an orange dot, to move it.",
+  },
+  { key: "unpin", label: "Remove pins", hint: "Press on a pin, an orange dot, to let go of it." },
+  { key: "obstacle", label: "Move obstacle", hint: "Drag the obstacle into the cloth." },
+  {
+    key: "camera",
+    label: "Turn camera",
+    hint: "Drag anywhere in the view to turn the camera. Zoom is under Camera.",
+  },
+];
+
+/** How far a press may miss, in CSS pixels. A finger is less exact than a mouse. */
+const reach = {
+  mouse: { cloth: 22, pin: 14, obstacle: 12 },
+  touch: { cloth: 32, pin: 26, obstacle: 20 },
+};
 
 const startSettings: Settings = {
   gravity: -9.81,
@@ -119,6 +145,8 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   const [selected, setSelected] = useState<number | null>(null);
   const [readout, setReadout] = useState<Readout | null>(null);
   const [hasMannequin, setHasMannequin] = useState(true);
+  /** Counts up to build the garment again with the pins it comes with. */
+  const [fresh, setFresh] = useState(0);
   const [frames] = useState(() => new Feed<Frame>());
 
   const simulation = useRef<{ current: Simulation; shape: string } | null>(null);
@@ -161,7 +189,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   useEffect(() => {
     if (!garmentKey) return;
     const source: Source = upload ?? { kind: "template", key: garmentKey, columns };
-    const shape = upload ? `upload ${upload.name}` : `${garmentKey} ${columns}`;
+    const shape = upload ? `upload ${upload.name}` : `${garmentKey} ${columns} ${fresh}`;
     const old = simulation.current;
     let next: Simulation | undefined;
     try {
@@ -187,7 +215,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
     setHasMannequin(next.hasMannequin);
     setSelected(null);
     change(() => {});
-  }, [garmentKey, upload, columns, choice.fabric, change]);
+  }, [garmentKey, upload, columns, fresh, choice.fabric, change]);
 
   useEffect(() => {
     change((current) => current.apply(settings));
@@ -230,15 +258,15 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
     if (change((current) => current.setObstacle(next, refit))) {
       ownObstacle.current = next;
       setObstacle(next);
-      if (next.kind === "none" && tool === "obstacle") setTool("drag");
     }
   }
 
-  function press(view: Viewport, point: Point): Drag {
+  function press(view: Viewport, point: Point, touch: boolean): Drag {
     const frame = frames.value!;
+    const within = reach[touch ? "touch" : "mouse"];
     if (tool === "camera") return null;
     if (tool === "obstacle") {
-      if (!frame.obstacle || !view.hitsObstacle(point)) return null;
+      if (!frame.obstacle || !view.hitsObstacle(point, within.obstacle)) return null;
       const target = view.mover(obstacleCenter(frame.obstacle), point);
       let moved = obstacle;
       return {
@@ -255,16 +283,16 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
         end: () => moveObstacle(moved, true),
       };
     }
-    const pinned = view.nearest(point, frame.pinned, 14);
+    const pinned = view.nearest(point, frame.pinned, within.pin);
     if (tool === "unpin") {
       if (pinned === null) return null;
       change((current) => current.unpin([pinned]));
       return { move() {}, end() {} };
     }
-    const index = (tool === "pin" ? pinned : null) ?? view.nearest(point, null, 22);
+    const index = (tool === "pin" ? pinned : null) ?? view.nearest(point, null, within.cloth);
     if (index === null) return null;
     if (tool === "drag" && frame.pinned.includes(index)) {
-      setProblem("This vertex is pinned. Choose another tool to move or remove the pin.");
+      setProblem("This point is pinned. Use Set pins to move it or Remove pins to let it go.");
       return { move() {}, end() {} };
     }
     const started = change((current) => {
@@ -303,13 +331,6 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
 
   const set = (next: Partial<Settings>) => setSettings({ ...settings, ...next });
   const ready = readout !== null;
-  const tools: { key: Tool; label: string; disabled?: boolean }[] = [
-    { key: "drag", label: "Pull cloth" },
-    { key: "pin", label: "Add or move pins" },
-    { key: "unpin", label: "Remove pins" },
-    { key: "obstacle", label: "Move obstacle", disabled: obstacle.kind === "none" },
-    { key: "camera", label: "Turn camera" },
-  ];
 
   return (
     <PageContent className="grid-cols-1">
@@ -317,14 +338,17 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
         <div className="grid gap-1">
           <PageTitle>Pull, pin and drape a garment</PageTitle>
           <PageDescription>
-            A Rust solver moves the cloth. The same input always gives the same folds.
+            Drag the cloth to pull it. A Rust solver moves it, and the same input always gives the
+            same folds.
           </PageDescription>
         </div>
       </PageHeader>
       <Surface aria-label="Garment simulation" className="grid gap-4">
-        <SurfaceContent className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
-          <div className="grid min-w-0 content-start gap-4">
+        <SurfaceContent className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_auto_1fr] lg:gap-x-6">
+          {/* On a phone the view stays in sight while the settings scroll below it. */}
+          <div className="min-w-0 max-lg:z-10 max-lg:[@media(min-height:40rem)]:sticky max-lg:[@media(min-height:40rem)]:top-2">
             <ClothViewport
+              className="max-lg:h-[38dvh] max-lg:shadow-md"
               label="Simulated garment"
               frames={frames}
               camera={camera}
@@ -346,12 +370,55 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                 )
               }
             />
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={!ready} onClick={() => setPlaying(!playing)}>
+          </div>
+          <div className="grid min-w-0 content-start gap-4">
+            <div className="grid gap-2">
+              <div
+                role="group"
+                aria-label="What a drag does"
+                className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap"
+              >
+                {tools.map(({ key, label }) => (
+                  <Button
+                    key={key}
+                    variant={key === tool ? "default" : "outline"}
+                    aria-pressed={key === tool}
+                    className="px-1 sm:px-4"
+                    onClick={() => setTool(key)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              {tool === "obstacle" && obstacle.kind === "none" ? (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                  <p>There is no obstacle yet.</p>
+                  <Button
+                    variant="outline"
+                    disabled={!ready}
+                    onClick={() => moveObstacle({ ...obstacle, kind: "sphere" }, true)}
+                  >
+                    Add a ball
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-sm">
+                  {tools.find(({ key }) => key === tool)!.hint}
+                  {tool === "camera" ? null : " Drag beside it to turn the camera."}
+                </p>
+              )}
+            </div>
+            <div className="grid grid-cols-4 gap-2 sm:flex sm:flex-wrap">
+              <Button
+                className="px-1 sm:px-4"
+                disabled={!ready}
+                onClick={() => setPlaying(!playing)}
+              >
                 {playing ? "Pause" : "Play"}
               </Button>
               <Button
                 variant="outline"
+                className="px-1 sm:px-4"
                 disabled={!ready}
                 onClick={() => {
                   setPlaying(false);
@@ -362,6 +429,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
               </Button>
               <Button
                 variant="outline"
+                className="px-1 sm:px-4"
                 disabled={!ready}
                 onClick={() => {
                   if (change((current) => current.reset())) setPlaying(true);
@@ -371,6 +439,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
               </Button>
               <Button
                 variant="outline"
+                className="px-1 sm:px-4"
                 disabled={!readout?.pins}
                 onClick={() => change((current) => current.unpin(current.frame.pinned))}
               >
@@ -390,9 +459,19 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                     ? "The solver did not load"
                     : "Loading solver")}
             </p>
-            {readout ? <SolverFacts readout={readout} obstacle={obstacle} /> : null}
+            {readout?.pins === 0 && !upload ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                <p>No pin holds the cloth, so it can fall out of view.</p>
+                <Button variant="outline" onClick={() => setFresh(fresh + 1)}>
+                  Put the pins back
+                </Button>
+              </div>
+            ) : null}
           </div>
-          <aside aria-label="Settings" className="grid min-w-0 content-start gap-4">
+          <aside
+            aria-label="Settings"
+            className="grid min-w-0 content-start gap-4 max-lg:[&_:is(input,select,button,summary)]:scroll-mt-[42dvh] lg:col-start-2 lg:row-span-3 lg:row-start-1"
+          >
             <Pick
               label="Garment"
               value={upload ? "upload" : (garment?.key ?? choice.garment)}
@@ -418,20 +497,15 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
               options={fabrics}
               onChange={(fabric) => choose({ ...choice, fabric })}
             />
-            <div className="grid grid-cols-2 gap-3">
-              <Pick
-                label="Pointer"
-                value={tool}
-                options={tools}
-                onChange={(key) => setTool(key as Tool)}
-              />
-              <Pick
-                label="Show"
-                value={debug}
-                options={debugViews}
-                onChange={(key) => setDebug(key as DebugView)}
-              />
-            </div>
+            <Pick
+              label="Show"
+              value={debug}
+              options={debugViews}
+              onChange={(key) => setDebug(key as DebugView)}
+            />
+            <p className="-mt-2 text-sm text-muted-foreground">
+              {debugViews.find(({ key }) => key === debug)!.hint}
+            </p>
             <Group title="Solver" open>
               <Amount
                 label="Columns"
@@ -499,6 +573,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
             />
             <CameraControls camera={camera} onChange={setCamera} />
           </aside>
+          {readout ? <SolverFacts readout={readout} obstacle={obstacle} /> : null}
         </SurfaceContent>
       </Surface>
     </PageContent>
@@ -598,29 +673,34 @@ function ObstacleControls(props: { obstacle: Obstacle; onChange(next: Partial<Ob
 function SolverFacts({ readout, obstacle }: { readout: Readout; obstacle: Obstacle }) {
   const { selfCollision, mannequin } = readout;
   return (
-    <Facts
-      label="Solver state"
-      facts={[
-        ["Vertices", readout.vertices],
-        ["Faces", readout.faces],
-        ["Pins", readout.pins],
-        ["Stretch constraints", readout.stretchConstraints],
-        ["Bending constraints", readout.bendingConstraints],
-        ["Largest stretch error", readout.stretchError.toExponential(2)],
-        ["Largest bending error", readout.bendingError.toExponential(2)],
-        ["Contacts solved", readout.contacts],
-        ["Friction corrections", readout.friction],
-        ["Self collision pairs", selfCollision ? selfCollision.candidates : "off"],
-        ["Self collision tests", selfCollision ? selfCollision.tests : "off"],
-        ["Self collision fixes", selfCollision ? selfCollision.projections : "off"],
-        [
-          "Mannequin",
-          mannequin ? `${mannequin.joints} joints, ${mannequin.colliders} colliders` : "none",
-        ],
-        ["Motion time", mannequin ? `${mannequin.seconds.toFixed(2)} s` : "none"],
-        ["Obstacle", obstacle.kind],
-        ["Shape hash", readout.assetFingerprint || "none"],
-      ]}
-    />
+    <section aria-labelledby="solver-numbers" className="min-w-0">
+      <h2 id="solver-numbers" className="pb-1 text-sm font-medium">
+        Numbers from the solver
+      </h2>
+      <Facts
+        label="Solver state"
+        facts={[
+          ["Vertices", readout.vertices],
+          ["Faces", readout.faces],
+          ["Pins", readout.pins],
+          ["Stretch constraints", readout.stretchConstraints],
+          ["Bending constraints", readout.bendingConstraints],
+          ["Largest stretch error", readout.stretchError.toExponential(2)],
+          ["Largest bending error", readout.bendingError.toExponential(2)],
+          ["Contacts solved", readout.contacts],
+          ["Friction corrections", readout.friction],
+          ["Self collision pairs", selfCollision ? selfCollision.candidates : "off"],
+          ["Self collision tests", selfCollision ? selfCollision.tests : "off"],
+          ["Self collision fixes", selfCollision ? selfCollision.projections : "off"],
+          [
+            "Mannequin",
+            mannequin ? `${mannequin.joints} joints, ${mannequin.colliders} colliders` : "none",
+          ],
+          ["Motion time", mannequin ? `${mannequin.seconds.toFixed(2)} s` : "none"],
+          ["Obstacle", obstacle.kind],
+          ["Shape hash", readout.assetFingerprint || "none"],
+        ]}
+      />
+    </section>
   );
 }
