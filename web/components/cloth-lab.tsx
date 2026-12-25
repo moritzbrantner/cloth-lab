@@ -27,7 +27,7 @@ import {
 } from "../lib/simulation";
 import { type DebugView, type Point, type Viewport, obstacleCenter } from "../lib/viewport";
 import { Amount, CameraControls, Facts, Group, Pick } from "./controls";
-import { ClothViewport, type Drag } from "./viewport";
+import { ClothViewport, type Drag, ReloadButton } from "./viewport";
 
 const fabrics = [
   { key: "cotton-like", label: "Cotton-like" },
@@ -107,6 +107,7 @@ function LinkedLab() {
 function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [upload, setUpload] = useState<Upload | null>(null);
   const [columns, setColumns] = useState(14);
   const [settings, setSettings] = useState(startSettings);
@@ -150,9 +151,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   );
 
   useEffect(() => {
-    loadSolver().then(setCatalog, (error: unknown) =>
-      setProblem(`The solver could not start: ${reasonOf(error)}`),
-    );
+    loadSolver().then(setCatalog, () => setFailed(true));
     return () => {
       simulation.current?.current.free();
       simulation.current = null;
@@ -333,7 +332,19 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
               debug={debug}
               selected={tool === "obstacle" ? "obstacle" : selected}
               onPress={press}
-              onError={setProblem}
+              message={
+                failed ? (
+                  <>
+                    <p>
+                      The solver did not load. Check your connection, or try a browser that supports
+                      WebAssembly.
+                    </p>
+                    <ReloadButton />
+                  </>
+                ) : ready ? null : (
+                  <p>Loading the solver</p>
+                )
+              }
             />
             <div className="flex flex-wrap gap-2">
               <Button disabled={!ready} onClick={() => setPlaying(!playing)}>
@@ -366,9 +377,18 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                 Clear pins
               </Button>
             </div>
-            <p role="status" className="min-h-5 text-sm">
+            <p
+              role="status"
+              // The step number changes all the time; only problems are worth reading out.
+              aria-live={problem || !readout ? "polite" : "off"}
+              className="min-h-5 text-sm"
+            >
               {problem ??
-                (readout ? `Step ${readout.step}, state ${readout.fingerprint}` : "Loading solver")}
+                (readout
+                  ? `Step ${readout.step}, state ${readout.fingerprint}`
+                  : failed
+                    ? "The solver did not load"
+                    : "Loading solver")}
             </p>
             {readout ? <SolverFacts readout={readout} obstacle={obstacle} /> : null}
           </div>

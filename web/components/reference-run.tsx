@@ -27,7 +27,7 @@ import { Feed } from "../lib/playback";
 import { type ReferenceRun as Run, loadReferenceRun, referenceFrames } from "../lib/reference";
 import { type Frame, startCamera } from "../lib/scene";
 import { CameraControls, Facts } from "./controls";
-import { ClothViewport } from "./viewport";
+import { ClothViewport, ReloadButton } from "./viewport";
 
 const small = (value: number) => value.toExponential(2);
 const nameOf = (preset: string) => preset[0]!.toUpperCase() + preset.slice(1);
@@ -37,14 +37,14 @@ export function ReferenceRun() {
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [camera, setCamera] = useState(startCamera);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [feed] = useState(() => new Feed<Frame>());
   const count = run?.frames.length ?? 0;
 
   useEffect(() => {
     loadReferenceRun().then(
       (data) => setRun({ data, frames: referenceFrames(data) }),
-      () => setProblem("The recorded run could not be loaded."),
+      () => setFailed(true),
     );
   }, []);
 
@@ -84,7 +84,16 @@ export function ReferenceRun() {
               camera={camera}
               onCamera={setCamera}
               debug="surface"
-              onError={setProblem}
+              message={
+                failed ? (
+                  <>
+                    <p>The recorded run did not load. Check your connection.</p>
+                    <ReloadButton />
+                  </>
+                ) : run ? null : (
+                  <p>Loading the recorded run</p>
+                )
+              }
             />
             <div className="flex items-center gap-4">
               <Button disabled={!run} onClick={() => setPlaying(!playing)}>
@@ -107,7 +116,6 @@ export function ReferenceRun() {
                 Next frame
               </Button>
             </div>
-            {problem ? <p role="status">{problem}</p> : null}
           </div>
           <aside aria-label="Frame details" className="grid min-w-0 content-start gap-4">
             {shown ? (
