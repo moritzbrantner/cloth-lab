@@ -13,7 +13,7 @@ import {
 } from "@moritzbrantner/ui/shell";
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { Feed, runSteps, stepMs, stepsDue } from "../lib/playback";
+import { Feed, stepMs, stepsDue } from "../lib/playback";
 import { useQuery } from "../lib/query";
 import { type Frame, startCamera } from "../lib/scene";
 import {
@@ -260,8 +260,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
       waiting = due.waitingMs;
       if (!current || due.steps === 0) return;
       try {
-        const spent = runSteps(due.steps, () => current.advance(1));
-        cost += (spent - cost) * 0.1;
+        cost += (current.advance(due.steps) - cost) * 0.1;
       } catch (error) {
         setPlaying(false);
         setProblem(`The simulation stopped: ${reasonOf(error)}`);
@@ -290,10 +289,10 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
 
   function press(view: Viewport, point: Point, touch: boolean): Drag {
     const frame = frames.value!;
-    const within = reach[touch ? "touch" : "mouse"];
+    const near = reach[touch ? "touch" : "mouse"];
     if (tool === "camera") return null;
     if (tool === "obstacle") {
-      if (!frame.obstacle || !view.hitsObstacle(point, within.obstacle)) return null;
+      if (!frame.obstacle || !view.hitsObstacle(point, near.obstacle)) return null;
       const target = view.mover(obstacleCenter(frame.obstacle), point);
       let moved = obstacle;
       return {
@@ -310,13 +309,13 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
         end: () => moveObstacle(moved, true),
       };
     }
-    const pinned = view.nearest(point, frame.pinned, within.pin);
+    const pinned = view.nearest(point, frame.pinned, near.pin);
     if (tool === "unpin") {
       if (pinned === null) return null;
       change((current) => current.unpin([pinned]));
       return { move() {}, end() {} };
     }
-    const index = (tool === "pin" ? pinned : null) ?? view.nearest(point, null, within.cloth);
+    const index = (tool === "pin" ? pinned : null) ?? view.nearest(point, null, near.cloth);
     if (index === null) return null;
     if (tool === "drag" && frame.pinned.includes(index)) {
       setProblem("This point is pinned. Use Set pins to move it or Remove pins to let it go.");
@@ -366,7 +365,9 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
       const trial = new Simulation(next, choice.fabric);
       const points = trial.frame.positions.length;
       trial.free();
-      if (points > selfCollisionLimit) set({ selfCollision: false });
+      if (points > selfCollisionLimit) {
+        setSettings((now) => ({ ...now, selfCollision: false }));
+      }
       setPlaying(false);
       setTool("pin");
       setUpload(next);
@@ -398,12 +399,12 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
           </PageDescription>
         </div>
       </PageHeader>
-      <Surface aria-label="Garment simulation" className="grid gap-4">
+      <Surface aria-label="Garment simulation" className="grid gap-4 overflow-clip">
         <SurfaceContent className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_auto_1fr] lg:gap-x-6">
           {/* On a phone the view stays in sight while the settings scroll below it. */}
-          <div className="min-w-0 max-lg:z-10 max-lg:[@media(min-height:40rem)]:sticky max-lg:[@media(min-height:40rem)]:top-2">
+          <div className="min-w-0 max-lg:z-10 max-lg:bg-background max-lg:[@media(min-height:40rem)]:sticky max-lg:[@media(min-height:40rem)]:top-0">
             <ClothViewport
-              className="max-lg:h-[38dvh] max-lg:shadow-md"
+              className="h-[38dvh] max-lg:shadow-md sm:h-[38dvh] lg:h-[min(54dvh,36rem)]"
               label="Simulated garment"
               frames={frames}
               camera={camera}

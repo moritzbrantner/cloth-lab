@@ -88,7 +88,7 @@ export function ClothViewport(props: {
   return (
     <div
       className={cn(
-        "relative h-[46dvh] w-full overflow-hidden rounded-md border border-border bg-muted sm:h-[min(62dvh,36rem)]",
+        "relative h-[46dvh] w-full overflow-hidden rounded-md border border-border bg-muted/40 sm:h-[min(62dvh,36rem)]",
         props.className,
       )}
     >

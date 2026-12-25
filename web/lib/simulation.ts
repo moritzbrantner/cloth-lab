@@ -5,6 +5,7 @@ import init, {
   runWorkload as solve,
 } from "../wasm/cloth_lab.js";
 import { type SavedPin, planPinRestoration } from "./pin-restoration";
+import { runSteps } from "./playback";
 import { type Collider, type Fit, type Frame, type Vec3, fitTo } from "./scene";
 
 export type Garment = { key: string; label: string; summary: string };
@@ -158,12 +159,14 @@ export class Simulation {
     return this.#session.hasMannequin();
   }
 
-  advance(steps: number) {
-    for (let count = 0; count < steps; count += 1) {
+  /** Runs up to this many steps and returns the time one took, in milliseconds. */
+  advance(steps: number): number {
+    const cost = runSteps(steps, () => {
       this.#session.step();
       this.#step += 1;
-    }
+    });
     this.frame = this.#read(false);
+    return cost;
   }
 
   reset() {
