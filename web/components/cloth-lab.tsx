@@ -13,7 +13,7 @@ import {
 } from "@moritzbrantner/ui/shell";
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { Feed, stepsDue } from "../lib/playback";
+import { Feed, runSteps, stepMs, stepsDue } from "../lib/playback";
 import { useQuery } from "../lib/query";
 import { type Frame, startCamera } from "../lib/scene";
 import {
@@ -81,6 +81,18 @@ const startSettings: Settings = {
   motionSpeed: 1,
 };
 
+const solverKeys = [
+  "gravity",
+  "iterations",
+  "damping",
+  "selfCollision",
+  "selfThickness",
+] as const satisfies (keyof Settings)[];
+
+const startColumns = 14;
+/** Above this, one step with self collision can block the page for seconds. */
+const selfCollisionLimit = 2500;
+
 const startObstacle: Obstacle = {
   kind: "none",
   x: 1.04,
@@ -99,6 +111,7 @@ type Upload = Extract<Source, { kind: "upload" }>;
 type Choice = { garment: string; fabric: string };
 
 const startChoice: Choice = { garment: "t-shirt", fabric: "cotton-like" };
+const prefersStill = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function ClothLab() {
@@ -135,7 +148,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   const [problem, setProblem] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [upload, setUpload] = useState<Upload | null>(null);
-  const [columns, setColumns] = useState(14);
+  const [columns, setColumns] = useState(startColumns);
   const [settings, setSettings] = useState(startSettings);
   const [obstacle, setObstacle] = useState(startObstacle);
   const [tool, setTool] = useState<Tool>("drag");
@@ -147,6 +160,8 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   const [hasMannequin, setHasMannequin] = useState(true);
   /** Counts up to build the garment again with the pins it comes with. */
   const [fresh, setFresh] = useState(0);
+  /** One solver step takes longer than the time it stands for. */
+  const [slow, setSlow] = useState(false);
   const [frames] = useState(() => new Feed<Frame>());
 
   const simulation = useRef<{ current: Simulation; shape: string } | null>(null);
@@ -221,8 +236,15 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
     change((current) => current.apply(settings));
   }, [settings, change]);
 
+  // Only the visitor starts motion when the system asks for less of it.
+  useEffect(() => {
+    if (prefersStill()) setPlaying(false);
+  }, []);
+
   useEffect(() => {
     if (!playing) return;
+    setSlow(false);
+    let cost = 0;
     let handle = 0;
     let before: number | null = null;
     let waiting = 0;
@@ -235,7 +257,8 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
       waiting = due.waitingMs;
       if (!current || due.steps === 0) return;
       try {
-        current.advance(due.steps);
+        const spent = runSteps(due.steps, () => current.advance(1));
+        cost += (spent - cost) * 0.1;
       } catch (error) {
         setPlaying(false);
         setProblem(`The simulation stopped: ${reasonOf(error)}`);
@@ -245,6 +268,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
       if (now - shownAt >= 250) {
         shownAt = now;
         setReadout(current.readout());
+        setSlow(cost > stepMs);
       }
     };
     handle = requestAnimationFrame(tick);
@@ -432,7 +456,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                 className="px-1 sm:px-4"
                 disabled={!ready}
                 onClick={() => {
-                  if (change((current) => current.reset())) setPlaying(true);
+                  if (change((current) => current.reset())) setPlaying(!prefersStill());
                 }}
               >
                 Restart
@@ -459,6 +483,12 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                     ? "The solver did not load"
                     : "Loading solver")}
             </p>
+            {slow ? (
+              <p className="text-sm">
+                This is too much work for real time here, so the cloth moves in slow motion. Use
+                fewer points or turn off self collision.
+              </p>
+            ) : null}
             {readout?.pins === 0 && !upload ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                 <p>No pin holds the cloth, so it can fall out of view.</p>
@@ -508,7 +538,12 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
             </p>
             <Group title="Solver" open>
               <Amount
-                label="Columns"
+                label="Points across"
+                help={
+                  upload
+                    ? "An opened file brings its own points."
+                    : "More points give finer folds and slower steps."
+                }
                 value={columns}
                 min={6}
                 max={40}
@@ -519,6 +554,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
               />
               <Amount
                 label="Gravity"
+                help="Below zero pulls down, zero is weightless, above zero lifts the cloth."
                 unit="m/s²"
                 value={settings.gravity}
                 min={-20}
@@ -528,7 +564,8 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                 onChange={(gravity) => set({ gravity })}
               />
               <Amount
-                label="Iterations"
+                label="Passes per step"
+                help="Few passes make the cloth rubbery. More keep its length and take longer."
                 value={settings.iterations}
                 min={2}
                 max={24}
@@ -537,7 +574,8 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                 onChange={(iterations) => set({ iterations })}
               />
               <Amount
-                label="Velocity kept"
+                label="Speed kept"
+                help="The share kept each step. Lower values let the cloth settle sooner."
                 value={settings.damping}
                 min={0.9}
                 max={1}
@@ -545,9 +583,30 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                 digits={3}
                 onChange={(damping) => set({ damping })}
               />
-              <SelfCollision settings={settings} onChange={set} />
+              <SelfCollision
+                settings={settings}
+                tooLarge={(readout?.vertices ?? 0) > selfCollisionLimit}
+                onChange={set}
+              />
+              <Button
+                variant="outline"
+                disabled={
+                  columns === startColumns &&
+                  solverKeys.every((key) => settings[key] === startSettings[key])
+                }
+                onClick={() => {
+                  setColumns(startColumns);
+                  const { motion, motionSpeed } = settings;
+                  setSettings({ ...startSettings, motion, motionSpeed });
+                }}
+              >
+                Reset solver settings
+              </Button>
             </Group>
             <Group title="Mannequin">
+              {hasMannequin ? null : (
+                <p className="text-sm text-muted-foreground">This garment comes without one.</p>
+              )}
               <Pick
                 label="Motion"
                 value={settings.motion}
@@ -603,29 +662,41 @@ function FileButton(props: { disabled: boolean; onFile(file: File): void }) {
   );
 }
 
-function SelfCollision(props: { settings: Settings; onChange(next: Partial<Settings>): void }) {
-  const { settings, onChange } = props;
+function SelfCollision(props: {
+  settings: Settings;
+  tooLarge: boolean;
+  onChange(next: Partial<Settings>): void;
+}) {
+  const { settings, tooLarge, onChange } = props;
   const id = useId();
   return (
     <>
       <div className="-ml-3 flex items-center">
         <Checkbox
           id={id}
+          aria-describedby={`${id}-help`}
           checked={settings.selfCollision}
+          disabled={tooLarge && !settings.selfCollision}
           onCheckedChange={(checked) => onChange({ selfCollision: checked === true })}
         />
         <Label htmlFor={id} className="min-h-10 flex-1 cursor-pointer">
           Self collision
         </Label>
       </div>
+      <p id={`${id}-help`} className="-mt-3 text-sm text-muted-foreground">
+        {tooLarge
+          ? `Not available above ${selfCollisionLimit} points, because the page would stop answering.`
+          : "Keeps layers of the cloth from passing through each other. Slow with many points."}
+      </p>
       <Amount
         label="Cloth thickness"
         unit="m"
         value={settings.selfThickness}
         min={0.005}
-        max={0.15}
+        max={0.08}
         step={0.005}
         digits={3}
+        help="The distance kept between two layers."
         disabled={!settings.selfCollision}
         onChange={(selfThickness) => onChange({ selfThickness })}
       />

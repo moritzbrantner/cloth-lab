@@ -27,9 +27,11 @@ export function Amount(props: {
   digits?: number;
   whole?: boolean;
   disabled?: boolean;
+  /** What a change does. The range is added to it. */
+  help?: string;
   onChange(value: number): void;
 }) {
-  const { label, unit, value, min, max, step, digits, whole, disabled } = props;
+  const { label, help, unit, value, min, max, step, digits, whole, disabled } = props;
   const id = useId();
   const change = (next: number) => props.onChange(whole ? Math.round(next) : next);
   return (
@@ -37,6 +39,7 @@ export function Amount(props: {
       <Label htmlFor={id}>{label}</Label>
       <NumericInput
         id={id}
+        aria-describedby={help ? `${id}-help` : undefined}
         value={value}
         unit={unit}
         min={min}
@@ -57,6 +60,11 @@ export function Amount(props: {
         disabled={disabled}
         onValueChange={([next]) => change(next!)}
       />
+      {help ? (
+        <p id={`${id}-help`} className="col-span-2 mt-1 text-sm text-muted-foreground">
+          {`${min} to ${max}${unit ? ` ${unit}` : ""}. ${help}`}
+        </p>
+      ) : null}
     </div>
   );
 }

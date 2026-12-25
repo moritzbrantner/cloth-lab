@@ -50,6 +50,14 @@ test("the cloth moves and is drawn", async ({ page }) => {
   await expect(page.locator("canvas").first()).toHaveAttribute("data-engine", /three/);
 });
 
+test("less motion means a paused start", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./");
+  await expect(status(page)).toHaveText(/^Step 0, state/);
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect(status(page)).toHaveText(/^Step [1-9]\d*, state/);
+});
+
 test("the same steps give the same state", async ({ page }) => {
   await page.goto("./?garment=sheet");
   await expect(status(page)).toHaveText(/^Step \d+, state/);
@@ -87,13 +95,16 @@ test("the sheet brings its capsule and the visitor can replace it", async ({ pag
 test("exact settings reach the solver", async ({ page }) => {
   await openPaused(page);
   const before = await fact(page, "Vertices").innerText();
-  const columns = page.getByRole("spinbutton", { name: "Columns" });
+  const columns = page.getByRole("spinbutton", { name: "Points across" });
   await columns.fill("20");
   await columns.press("Enter");
   await expect(fact(page, "Vertices")).not.toHaveText(before);
   await page.getByRole("checkbox", { name: "Self collision" }).click();
   await steps(page, 1);
   await expect(fact(page, "Self collision tests")).toHaveText(/^\d+$/);
+  await page.getByRole("button", { name: "Reset solver settings" }).click();
+  await expect(fact(page, "Vertices")).toHaveText(before);
+  await expect(fact(page, "Self collision tests")).toHaveText("off");
 });
 
 test("pins can be added, moved, kept over a fabric change and cleared", async ({ page }) => {
