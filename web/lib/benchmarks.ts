@@ -18,13 +18,27 @@ export type Chart = { title: string; description: string; logarithmic?: true; se
 /** The committed results that CI reproduces exactly. */
 export const workloads: Workload[] = committed;
 
+const number = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
+const times = (first: Row, last: Row, counter: keyof Row) =>
+  number.format(last[counter] / first[counter]);
+const millimetres = (row: Row) => number.format(row.stretch_error_um / 1000);
+
 export const workloadTexts: Record<
   string,
-  { label: string; description: string; size: string; charts: Chart[] }
+  {
+    label: string;
+    description: string;
+    /** What the counts show, in one sentence with numbers from the committed results. */
+    conclusion(first: Row, last: Row): string;
+    size: string;
+    charts: Chart[];
+  }
 > = {
   passes: {
     label: "Solver passes",
     description: "A sheet of 256 points hangs from two corners for 90 steps.",
+    conclusion: (first, last) =>
+      `More passes keep the cloth from stretching: with ${last.size} instead of ${first.size}, the largest stretch falls from ${millimetres(first)} mm to ${millimetres(last)} mm, for ${times(first, last, "constraint_solves")} times the work.`,
     size: "Passes per step",
     charts: [
       {
@@ -43,6 +57,8 @@ export const workloadTexts: Record<
   drape: {
     label: "Finer cloth",
     description: "One square metre of cloth falls on a ball for 60 steps, 8 passes each.",
+    conclusion: (first, last) =>
+      `Work grows with the number of points: ${times(first, last, "size")} times the points per side cost ${times(first, last, "constraint_solves")} times the corrections.`,
     size: "Points per side",
     charts: [
       {
@@ -60,6 +76,8 @@ export const workloadTexts: Record<
   layers: {
     label: "Self collision",
     description: "Two sheets fall on a ball for 30 steps and must not pass through each other.",
+    conclusion: (_, last) =>
+      `Only about 1 in ${number.format(last.possible_pairs / last.narrow_phase_tests)} pairs of a point and a triangle needs an exact test at ${last.size} points per side.`,
     size: "Points per side",
     charts: [
       {

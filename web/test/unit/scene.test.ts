@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { stepMs, stepsDue } from "../../lib/playback";
+import { runSteps, stepMs, stepsDue } from "../../lib/playback";
 import {
   type Camera,
   type Vec3,
@@ -113,4 +113,22 @@ test("steps follow real time and a slow frame drops time", () => {
   const slow = stepsDue(0, 5000);
   expect(slow.steps).toBe(4);
   expect(slow.waitingMs).toBeLessThanOrEqual(stepMs);
+});
+
+test("slow steps are cut short so that the page keeps answering", () => {
+  const count = (costMs: number) => {
+    let [clock, steps] = [0, 0];
+    const perStep = runSteps(
+      4,
+      () => {
+        clock += costMs;
+        steps += 1;
+      },
+      () => clock,
+    );
+    return { steps, perStep };
+  };
+  expect(count(1)).toEqual({ steps: 4, perStep: 1 });
+  expect(count(20)).toEqual({ steps: 2, perStep: 20 });
+  expect(count(300)).toEqual({ steps: 1, perStep: 300 });
 });

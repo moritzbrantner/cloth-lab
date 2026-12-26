@@ -25,6 +25,8 @@ const fact = (page: Page, name: string) =>
   page.getByText(name, { exact: true }).locator("xpath=following-sibling::dd");
 const status = (page: Page) => page.getByRole("status");
 
+const alert = (page: Page) => page.getByRole("main").getByRole("alert");
+
 /** Opens a page with the solver paused at step 0. */
 async function openPaused(page: Page, address = "./") {
   await page.goto(address);
@@ -48,6 +50,14 @@ test("the cloth moves and is drawn", async ({ page }) => {
   await expect(status(page)).toHaveText(/^Step [1-9]\d*, state/);
   await expect(fact(page, "Mannequin")).toContainText("joints");
   await expect(page.locator("canvas").first()).toHaveAttribute("data-engine", /three/);
+});
+
+test("less motion means a paused start", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./");
+  await expect(status(page)).toHaveText(/^Step 0, state/);
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect(status(page)).toHaveText(/^Step [1-9]\d*, state/);
 });
 
 test("the same steps give the same state", async ({ page }) => {
@@ -87,13 +97,16 @@ test("the sheet brings its capsule and the visitor can replace it", async ({ pag
 test("exact settings reach the solver", async ({ page }) => {
   await openPaused(page);
   const before = await fact(page, "Vertices").innerText();
-  const columns = page.getByRole("spinbutton", { name: "Columns" });
+  const columns = page.getByRole("spinbutton", { name: "Points across" });
   await columns.fill("20");
   await columns.press("Enter");
   await expect(fact(page, "Vertices")).not.toHaveText(before);
   await page.getByRole("checkbox", { name: "Self collision" }).click();
   await steps(page, 1);
   await expect(fact(page, "Self collision tests")).toHaveText(/^\d+$/);
+  await page.getByRole("button", { name: "Reset solver settings" }).click();
+  await expect(fact(page, "Vertices")).toHaveText(before);
+  await expect(fact(page, "Self collision tests")).toHaveText("off");
 });
 
 test("pins can be added, moved, kept over a fabric change and cleared", async ({ page }) => {
@@ -101,8 +114,9 @@ test("pins can be added, moved, kept over a fabric change and cleared", async ({
   await restartPaused(page);
   const pins = fact(page, "Pins");
   const before = Number(await pins.innerText());
-  await page.getByRole("combobox", { name: "Pointer" }).selectOption("pin");
+  await page.getByRole("button", { name: "Set pins" }).click();
   const view = page.getByRole("img", { name: "Simulated garment" });
+  await view.scrollIntoViewIfNeeded();
   const box = (await view.boundingBox())!;
   const [x, y] = [box.x + box.width * 0.5, box.y + box.height * 0.42];
   await page.mouse.move(x, y);
@@ -114,6 +128,8 @@ test("pins can be added, moved, kept over a fabric change and cleared", async ({
   await expect(pins).toHaveText(String(before + 1));
   await page.getByRole("button", { name: "Clear pins" }).click();
   await expect(pins).toHaveText("0");
+  await page.getByRole("button", { name: "Put the pins back" }).click();
+  await expect(pins).toHaveText(String(before));
 });
 
 test("pulling the cloth changes its state", async ({ page }) => {
@@ -121,6 +137,7 @@ test("pulling the cloth changes its state", async ({ page }) => {
   await restartPaused(page);
   const before = await status(page).innerText();
   const view = page.getByRole("img", { name: "Simulated garment" });
+  await view.scrollIntoViewIfNeeded();
   const box = (await view.boundingBox())!;
   const [x, y] = [box.x + box.width * 0.5, box.y + box.height * 0.42];
   await page.mouse.move(x, y);
@@ -128,6 +145,20 @@ test("pulling the cloth changes its state", async ({ page }) => {
   await page.mouse.move(x + 40, y, { steps: 3 });
   await page.mouse.up();
   await expect(status(page)).not.toHaveText(before);
+});
+
+test("on a phone the view stays in sight and answers a finger", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "needs touch");
+  await openPaused(page, "./?garment=sheet");
+  await restartPaused(page);
+  const view = page.getByRole("img", { name: "Simulated garment" });
+  await page.getByRole("spinbutton", { name: "Speed kept" }).scrollIntoViewIfNeeded();
+  await expect(view).toBeInViewport({ ratio: 0.9 });
+  const pins = Number(await fact(page, "Pins").innerText());
+  await page.getByRole("button", { name: "Set pins" }).click();
+  const box = (await view.boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width * 0.5, box.y + box.height * 0.42);
+  await expect(fact(page, "Pins")).toHaveText(String(pins + 1));
 });
 
 test("dragging beside the cloth turns the camera", async ({ page }) => {
@@ -154,9 +185,37 @@ test("a garment file opens and a wrong file is explained", async ({ page }) => {
   await expect(fact(page, "Vertices")).toHaveText("4");
   await expect(page.getByRole("combobox", { name: "Garment" })).toHaveValue("upload");
   await file.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
-  await expect(status(page)).toHaveText("Choose an OBJ file or a self-contained GLB file.");
+  await expect(alert(page)).toHaveText("notes.txt is not an OBJ or GLB file.");
+  const broken = { name: "broken.obj", mimeType: "text/plain", buffer: Buffer.from("v 0 0") };
+  await file.setInputFiles(broken);
+  await expect(alert(page)).toHaveText(
+    "broken.obj could not be opened: invalid OBJ vertex at line 1.",
+  );
+  await expect(fact(page, "Vertices")).toHaveText("4");
+  await page.getByRole("button", { name: "Back to the T-shirt" }).click();
+  await expect(fact(page, "Mannequin")).toContainText("joints");
   await page.getByRole("combobox", { name: "Garment" }).selectOption("skirt");
   await expect(fact(page, "Vertices")).not.toHaveText("4");
+});
+
+test("without WebGL only the view says so", async ({ page }) => {
+  await page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: unknown[]
+    ) {
+      return String(args[0]).startsWith("webgl") ? null : Reflect.apply(get, this, args);
+    } as typeof get;
+  });
+  await page.goto("./");
+  await expect(page.getByText("This browser cannot draw in 3D")).toBeVisible();
+  await expect(status(page)).toHaveText(/^Step [1-9]\d*, state/);
+  // The renderer reports the missing context itself.
+  problems.set(
+    page,
+    problems.get(page)!.filter((text) => !text.includes("WebGL")),
+  );
 });
 
 test("the recorded run can be stepped through", async ({ page }) => {

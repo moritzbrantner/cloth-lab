@@ -28,3 +28,12 @@ test("measured times name the browser", () => {
   ).toBe("Safari 26 on Mac OS");
   expect(browserName("something else")).toBe("an unknown browser on an unknown system");
 });
+
+test("each workload says what its counts show", () => {
+  const sentences = workloads.map(({ id, results }) =>
+    workloadTexts[id]!.conclusion(results[0]!, results.at(-1)!),
+  );
+  expect(sentences[0]).toContain("from 337 mm to 16 mm, for 32 times the work");
+  expect(sentences[1]).toContain("5 times the points per side cost 31 times the corrections");
+  expect(sentences[2]).toContain("1 in 691 pairs");
+});

@@ -27,9 +27,11 @@ export function Amount(props: {
   digits?: number;
   whole?: boolean;
   disabled?: boolean;
+  /** What a change does. The range is added to it. */
+  help?: string;
   onChange(value: number): void;
 }) {
-  const { label, unit, value, min, max, step, digits, whole, disabled } = props;
+  const { label, help, unit, value, min, max, step, digits, whole, disabled } = props;
   const id = useId();
   const change = (next: number) => props.onChange(whole ? Math.round(next) : next);
   return (
@@ -37,6 +39,7 @@ export function Amount(props: {
       <Label htmlFor={id}>{label}</Label>
       <NumericInput
         id={id}
+        aria-describedby={help ? `${id}-help` : undefined}
         value={value}
         unit={unit}
         min={min}
@@ -57,6 +60,11 @@ export function Amount(props: {
         disabled={disabled}
         onValueChange={([next]) => change(next!)}
       />
+      {help ? (
+        <p id={`${id}-help`} className="col-span-2 mt-1 text-sm text-muted-foreground">
+          {`${min} to ${max}${unit ? ` ${unit}` : ""}. ${help}`}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -91,8 +99,10 @@ export function Pick(props: {
 
 export function Group(props: { title: string; open?: boolean; children: ReactNode }) {
   return (
-    <details open={props.open} className="border-t border-border pt-3">
-      <summary className="min-h-8 cursor-pointer text-sm font-medium">{props.title}</summary>
+    <details open={props.open} className="border-t border-border pt-1">
+      <summary className="min-h-10 cursor-pointer py-2.5 text-sm font-medium">
+        {props.title}
+      </summary>
       <div className="grid gap-4 pt-3 pb-1">{props.children}</div>
     </details>
   );
@@ -110,6 +120,7 @@ export function CameraControls(props: { camera: Camera; onChange(camera: Camera)
   const { camera, onChange } = props;
   return (
     <Group title="Camera">
+      <p className="text-sm text-muted-foreground">Dragging in the view turns it too.</p>
       {cameraFields.map(({ key, ...field }) => (
         <Amount
           key={key}

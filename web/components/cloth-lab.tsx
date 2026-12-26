@@ -13,7 +13,7 @@ import {
 } from "@moritzbrantner/ui/shell";
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { Feed, stepsDue } from "../lib/playback";
+import { Feed, stepMs, stepsDue } from "../lib/playback";
 import { useQuery } from "../lib/query";
 import { type Frame, startCamera } from "../lib/scene";
 import {
@@ -27,7 +27,7 @@ import {
 } from "../lib/simulation";
 import { type DebugView, type Point, type Viewport, obstacleCenter } from "../lib/viewport";
 import { Amount, CameraControls, Facts, Group, Pick } from "./controls";
-import { ClothViewport, type Drag } from "./viewport";
+import { ClothViewport, type Drag, ReloadButton } from "./viewport";
 
 const fabrics = [
   { key: "cotton-like", label: "Cotton-like" },
@@ -36,14 +36,40 @@ const fabrics = [
   { key: "leather-like", label: "Leather-like" },
 ];
 
-const debugViews: { key: DebugView; label: string }[] = [
-  { key: "surface", label: "Surface" },
-  { key: "wireframe", label: "Wireframe" },
-  { key: "constraints", label: "Constraints" },
-  { key: "normals", label: "Normals" },
+const debugViews: { key: DebugView; label: string; hint: string }[] = [
+  { key: "surface", label: "Surface", hint: "The cloth as a shaded surface." },
+  { key: "wireframe", label: "Wireframe", hint: "The triangles the cloth is made of." },
+  {
+    key: "constraints",
+    label: "Constraints",
+    hint: "Blue lines resist stretching, orange lines resist folding.",
+  },
+  { key: "normals", label: "Normals", hint: "Short lines show which way the cloth faces." },
 ];
 
 type Tool = "drag" | "pin" | "unpin" | "obstacle" | "camera";
+
+const tools: { key: Tool; label: string; hint: string }[] = [
+  { key: "drag", label: "Pull cloth", hint: "Drag the cloth to pull it." },
+  {
+    key: "pin",
+    label: "Set pins",
+    hint: "Press on the cloth to fix a point in place. Drag a pin, an orange dot, to move it.",
+  },
+  { key: "unpin", label: "Remove pins", hint: "Press on a pin, an orange dot, to let go of it." },
+  { key: "obstacle", label: "Move obstacle", hint: "Drag the obstacle into the cloth." },
+  {
+    key: "camera",
+    label: "Turn camera",
+    hint: "Drag anywhere in the view to turn the camera. Zoom is under Camera.",
+  },
+];
+
+/** How far a press may miss, in CSS pixels. A finger is less exact than a mouse. */
+const reach = {
+  mouse: { cloth: 22, pin: 14, obstacle: 12 },
+  touch: { cloth: 32, pin: 26, obstacle: 20 },
+};
 
 const startSettings: Settings = {
   gravity: -9.81,
@@ -54,6 +80,19 @@ const startSettings: Settings = {
   motion: "walk",
   motionSpeed: 1,
 };
+
+const solverKeys = [
+  "gravity",
+  "iterations",
+  "damping",
+  "selfCollision",
+  "selfThickness",
+] as const satisfies (keyof Settings)[];
+
+const startColumns = 14;
+const largestFile = 5_000_000;
+/** Above this, one step with self collision can block the page for seconds. */
+const selfCollisionLimit = 2500;
 
 const startObstacle: Obstacle = {
   kind: "none",
@@ -73,6 +112,7 @@ type Upload = Extract<Source, { kind: "upload" }>;
 type Choice = { garment: string; fabric: string };
 
 const startChoice: Choice = { garment: "t-shirt", fabric: "cotton-like" };
+const prefersStill = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function ClothLab() {
@@ -107,8 +147,11 @@ function LinkedLab() {
 function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [upload, setUpload] = useState<Upload | null>(null);
-  const [columns, setColumns] = useState(14);
+  const [opening, setOpening] = useState(false);
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
+  const [columns, setColumns] = useState(startColumns);
   const [settings, setSettings] = useState(startSettings);
   const [obstacle, setObstacle] = useState(startObstacle);
   const [tool, setTool] = useState<Tool>("drag");
@@ -118,9 +161,13 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   const [selected, setSelected] = useState<number | null>(null);
   const [readout, setReadout] = useState<Readout | null>(null);
   const [hasMannequin, setHasMannequin] = useState(true);
+  /** Counts up to build the garment again with the pins it comes with. */
+  const [fresh, setFresh] = useState(0);
+  /** One solver step takes longer than the time it stands for. */
+  const [slow, setSlow] = useState(false);
   const [frames] = useState(() => new Feed<Frame>());
 
-  const simulation = useRef<{ current: Simulation; shape: string } | null>(null);
+  const simulation = useRef<{ current: Simulation; shape: string | Upload } | null>(null);
   /** Set once the visitor changes the obstacle. Until then every garment brings its own. */
   const ownObstacle = useRef<Obstacle | null>(null);
   const latest = useRef(settings);
@@ -150,9 +197,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   );
 
   useEffect(() => {
-    loadSolver().then(setCatalog, (error: unknown) =>
-      setProblem(`The solver could not start: ${reasonOf(error)}`),
-    );
+    loadSolver().then(setCatalog, () => setFailed(true));
     return () => {
       simulation.current?.current.free();
       simulation.current = null;
@@ -162,7 +207,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   useEffect(() => {
     if (!garmentKey) return;
     const source: Source = upload ?? { kind: "template", key: garmentKey, columns };
-    const shape = upload ? `upload ${upload.name}` : `${garmentKey} ${columns}`;
+    const shape = upload ?? `${garmentKey} ${columns} ${fresh}`;
     const old = simulation.current;
     let next: Simulation | undefined;
     try {
@@ -188,14 +233,21 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
     setHasMannequin(next.hasMannequin);
     setSelected(null);
     change(() => {});
-  }, [garmentKey, upload, columns, choice.fabric, change]);
+  }, [garmentKey, upload, columns, fresh, choice.fabric, change]);
 
   useEffect(() => {
     change((current) => current.apply(settings));
   }, [settings, change]);
 
+  // Only the visitor starts motion when the system asks for less of it.
+  useEffect(() => {
+    if (prefersStill()) setPlaying(false);
+  }, []);
+
   useEffect(() => {
     if (!playing) return;
+    setSlow(false);
+    let cost = 0;
     let handle = 0;
     let before: number | null = null;
     let waiting = 0;
@@ -208,7 +260,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
       waiting = due.waitingMs;
       if (!current || due.steps === 0) return;
       try {
-        current.advance(due.steps);
+        cost += (current.advance(due.steps) - cost) * 0.1;
       } catch (error) {
         setPlaying(false);
         setProblem(`The simulation stopped: ${reasonOf(error)}`);
@@ -218,6 +270,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
       if (now - shownAt >= 250) {
         shownAt = now;
         setReadout(current.readout());
+        setSlow(cost > stepMs);
       }
     };
     handle = requestAnimationFrame(tick);
@@ -231,15 +284,15 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
     if (change((current) => current.setObstacle(next, refit))) {
       ownObstacle.current = next;
       setObstacle(next);
-      if (next.kind === "none" && tool === "obstacle") setTool("drag");
     }
   }
 
-  function press(view: Viewport, point: Point): Drag {
+  function press(view: Viewport, point: Point, touch: boolean): Drag {
     const frame = frames.value!;
+    const near = reach[touch ? "touch" : "mouse"];
     if (tool === "camera") return null;
     if (tool === "obstacle") {
-      if (!frame.obstacle || !view.hitsObstacle(point)) return null;
+      if (!frame.obstacle || !view.hitsObstacle(point, near.obstacle)) return null;
       const target = view.mover(obstacleCenter(frame.obstacle), point);
       let moved = obstacle;
       return {
@@ -256,16 +309,16 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
         end: () => moveObstacle(moved, true),
       };
     }
-    const pinned = view.nearest(point, frame.pinned, 14);
+    const pinned = view.nearest(point, frame.pinned, near.pin);
     if (tool === "unpin") {
       if (pinned === null) return null;
       change((current) => current.unpin([pinned]));
       return { move() {}, end() {} };
     }
-    const index = (tool === "pin" ? pinned : null) ?? view.nearest(point, null, 22);
+    const index = (tool === "pin" ? pinned : null) ?? view.nearest(point, null, near.cloth);
     if (index === null) return null;
     if (tool === "drag" && frame.pinned.includes(index)) {
-      setProblem("This vertex is pinned. Choose another tool to move or remove the pin.");
+      setProblem("This point is pinned. Use Set pins to move it or Remove pins to let it go.");
       return { move() {}, end() {} };
     }
     const started = change((current) => {
@@ -294,23 +347,46 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
   async function openFile(file: File) {
     const format = file.name.toLowerCase().split(".").at(-1);
     if (format !== "obj" && format !== "glb") {
-      setProblem("Choose an OBJ file or a self-contained GLB file.");
+      setFileProblem(`${file.name} is not an OBJ or GLB file.`);
       return;
     }
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    setPlaying(false);
-    setUpload({ kind: "upload", name: file.name, format, bytes });
+    if (file.size > largestFile) {
+      setFileProblem(`${file.name} is larger than 5 MB. Export the garment with fewer points.`);
+      return;
+    }
+    setFileProblem(null);
+    setOpening(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // Reading a large file blocks the page, so the button must change first.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const next: Upload = { kind: "upload", name: file.name, format, bytes };
+      // A file that does not work must not replace the garment on screen.
+      const trial = new Simulation(next, choice.fabric);
+      const points = trial.frame.positions.length;
+      trial.free();
+      if (points > selfCollisionLimit) {
+        setSettings((now) => ({ ...now, selfCollision: false }));
+      }
+      setPlaying(false);
+      setTool("pin");
+      setUpload(next);
+    } catch (error) {
+      setFileProblem(`${file.name} could not be opened: ${reasonOf(error)}.`);
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  function closeFile() {
+    setUpload(null);
+    setFileProblem(null);
+    setTool("drag");
+    setPlaying(!prefersStill());
   }
 
   const set = (next: Partial<Settings>) => setSettings({ ...settings, ...next });
   const ready = readout !== null;
-  const tools: { key: Tool; label: string; disabled?: boolean }[] = [
-    { key: "drag", label: "Pull cloth" },
-    { key: "pin", label: "Add or move pins" },
-    { key: "unpin", label: "Remove pins" },
-    { key: "obstacle", label: "Move obstacle", disabled: obstacle.kind === "none" },
-    { key: "camera", label: "Turn camera" },
-  ];
 
   return (
     <PageContent className="grid-cols-1">
@@ -318,14 +394,17 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
         <div className="grid gap-1">
           <PageTitle>Pull, pin and drape a garment</PageTitle>
           <PageDescription>
-            A Rust solver moves the cloth. The same input always gives the same folds.
+            Drag the cloth to pull it. A Rust solver moves it, and the same input always gives the
+            same folds.
           </PageDescription>
         </div>
       </PageHeader>
-      <Surface aria-label="Garment simulation" className="grid gap-4">
-        <SurfaceContent className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
-          <div className="grid min-w-0 content-start gap-4">
+      <Surface aria-label="Garment simulation" className="grid gap-4 overflow-clip">
+        <SurfaceContent className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_auto_1fr] lg:gap-x-6">
+          {/* On a phone the view stays in sight while the settings scroll below it. */}
+          <div className="min-w-0 max-lg:z-10 max-lg:bg-background max-lg:[@media(min-height:40rem)]:sticky max-lg:[@media(min-height:40rem)]:top-0">
             <ClothViewport
+              className="h-[38dvh] max-lg:shadow-md sm:h-[38dvh] lg:h-[min(54dvh,36rem)]"
               label="Simulated garment"
               frames={frames}
               camera={camera}
@@ -333,14 +412,69 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
               debug={debug}
               selected={tool === "obstacle" ? "obstacle" : selected}
               onPress={press}
-              onError={setProblem}
+              message={
+                failed ? (
+                  <>
+                    <p>
+                      The solver did not load. Check your connection, or try a browser that supports
+                      WebAssembly.
+                    </p>
+                    <ReloadButton />
+                  </>
+                ) : ready ? null : (
+                  <p>Loading the solver</p>
+                )
+              }
             />
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={!ready} onClick={() => setPlaying(!playing)}>
+          </div>
+          <div className="grid min-w-0 content-start gap-4">
+            <div className="grid gap-2">
+              <div
+                role="group"
+                aria-label="What a drag does"
+                className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap"
+              >
+                {tools.map(({ key, label }) => (
+                  <Button
+                    key={key}
+                    variant={key === tool ? "default" : "outline"}
+                    aria-pressed={key === tool}
+                    className="px-1 sm:px-4"
+                    onClick={() => setTool(key)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              {tool === "obstacle" && obstacle.kind === "none" ? (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                  <p>There is no obstacle yet.</p>
+                  <Button
+                    variant="outline"
+                    disabled={!ready}
+                    onClick={() => moveObstacle({ ...obstacle, kind: "sphere" }, true)}
+                  >
+                    Add a ball
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-sm">
+                  {tools.find(({ key }) => key === tool)!.hint}
+                  {tool === "camera" ? null : " Drag beside it to turn the camera."}
+                </p>
+              )}
+            </div>
+            <div className="grid grid-cols-4 gap-2 sm:flex sm:flex-wrap">
+              <Button
+                className="px-1 sm:px-4"
+                disabled={!ready}
+                onClick={() => setPlaying(!playing)}
+              >
                 {playing ? "Pause" : "Play"}
               </Button>
               <Button
                 variant="outline"
+                className="px-1 sm:px-4"
                 disabled={!ready}
                 onClick={() => {
                   setPlaying(false);
@@ -351,28 +485,60 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
               </Button>
               <Button
                 variant="outline"
+                className="px-1 sm:px-4"
                 disabled={!ready}
                 onClick={() => {
-                  if (change((current) => current.reset())) setPlaying(true);
+                  if (change((current) => current.reset())) setPlaying(!prefersStill());
                 }}
               >
                 Restart
               </Button>
               <Button
                 variant="outline"
+                className="px-1 sm:px-4"
                 disabled={!readout?.pins}
                 onClick={() => change((current) => current.unpin(current.frame.pinned))}
               >
                 Clear pins
               </Button>
             </div>
-            <p role="status" className="min-h-5 text-sm">
+            <p
+              role="status"
+              // The step number changes all the time; only problems are worth reading out.
+              aria-live={problem || !readout ? "polite" : "off"}
+              className="min-h-5 text-sm"
+            >
               {problem ??
-                (readout ? `Step ${readout.step}, state ${readout.fingerprint}` : "Loading solver")}
+                (readout
+                  ? `Step ${readout.step}, state ${readout.fingerprint}`
+                  : failed
+                    ? "The solver did not load"
+                    : "Loading solver")}
             </p>
-            {readout ? <SolverFacts readout={readout} obstacle={obstacle} /> : null}
+            {slow ? (
+              <p className="text-sm">
+                This is too much work for real time here, so the cloth moves in slow motion. Use
+                fewer points or turn off self collision.
+              </p>
+            ) : null}
+            {readout?.pins === 0 && upload ? (
+              <p className="text-sm">
+                Nothing holds this garment yet. Pin a point or two, then press Play.
+              </p>
+            ) : null}
+            {readout?.pins === 0 && !upload ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                <p>No pin holds the cloth, so it can fall out of view.</p>
+                <Button variant="outline" onClick={() => setFresh(fresh + 1)}>
+                  Put the pins back
+                </Button>
+              </div>
+            ) : null}
           </div>
-          <aside aria-label="Settings" className="grid min-w-0 content-start gap-4">
+          <aside
+            aria-label="Settings"
+            className="grid min-w-0 content-start gap-4 max-lg:[&_:is(input,select,button,summary)]:scroll-mt-[42dvh] lg:col-start-2 lg:row-span-3 lg:row-start-1"
+          >
             <Pick
               label="Garment"
               value={upload ? "upload" : (garment?.key ?? choice.garment)}
@@ -382,39 +548,55 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
               ]}
               onChange={(key) => {
                 if (key === "upload") return;
-                setUpload(null);
+                if (upload) closeFile();
                 choose({ ...choice, garment: key });
               }}
             />
             <p className="-mt-2 text-sm text-muted-foreground">
               {upload
-                ? "Only the shape comes from the file, not seams or fabric."
+                ? "Only the shape comes from the file, not its seams, fabric or colours."
                 : garment?.summary}
             </p>
-            <FileButton onFile={openFile} disabled={!ready} />
+            <div className="grid gap-2">
+              <FileButton onFile={openFile} disabled={!ready || opening} opening={opening} />
+              {upload ? (
+                <Button variant="outline" onClick={closeFile}>
+                  Back to the {garment?.label ?? "sample"}
+                </Button>
+              ) : null}
+              {fileProblem ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {fileProblem}
+                </p>
+              ) : null}
+              <p className="text-sm text-muted-foreground">
+                Up to 5 MB, one unit is one metre, no animation or skeleton. The file stays on your
+                device.
+              </p>
+            </div>
             <Pick
               label="Fabric"
               value={choice.fabric}
               options={fabrics}
               onChange={(fabric) => choose({ ...choice, fabric })}
             />
-            <div className="grid grid-cols-2 gap-3">
-              <Pick
-                label="Pointer"
-                value={tool}
-                options={tools}
-                onChange={(key) => setTool(key as Tool)}
-              />
-              <Pick
-                label="Show"
-                value={debug}
-                options={debugViews}
-                onChange={(key) => setDebug(key as DebugView)}
-              />
-            </div>
+            <Pick
+              label="Show"
+              value={debug}
+              options={debugViews}
+              onChange={(key) => setDebug(key as DebugView)}
+            />
+            <p className="-mt-2 text-sm text-muted-foreground">
+              {debugViews.find(({ key }) => key === debug)!.hint}
+            </p>
             <Group title="Solver" open>
               <Amount
-                label="Columns"
+                label="Points across"
+                help={
+                  upload
+                    ? "An opened file brings its own points."
+                    : "More points give finer folds and slower steps."
+                }
                 value={columns}
                 min={6}
                 max={40}
@@ -425,6 +607,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
               />
               <Amount
                 label="Gravity"
+                help="Below zero pulls down, zero is weightless, above zero lifts the cloth."
                 unit="m/s²"
                 value={settings.gravity}
                 min={-20}
@@ -434,7 +617,8 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                 onChange={(gravity) => set({ gravity })}
               />
               <Amount
-                label="Iterations"
+                label="Passes per step"
+                help="Few passes make the cloth rubbery. More keep its length and take longer."
                 value={settings.iterations}
                 min={2}
                 max={24}
@@ -443,7 +627,8 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                 onChange={(iterations) => set({ iterations })}
               />
               <Amount
-                label="Velocity kept"
+                label="Speed kept"
+                help="The share kept each step. Lower values let the cloth settle sooner."
                 value={settings.damping}
                 min={0.9}
                 max={1}
@@ -451,9 +636,30 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
                 digits={3}
                 onChange={(damping) => set({ damping })}
               />
-              <SelfCollision settings={settings} onChange={set} />
+              <SelfCollision
+                settings={settings}
+                tooLarge={(readout?.vertices ?? 0) > selfCollisionLimit}
+                onChange={set}
+              />
+              <Button
+                variant="outline"
+                disabled={
+                  columns === startColumns &&
+                  solverKeys.every((key) => settings[key] === startSettings[key])
+                }
+                onClick={() => {
+                  setColumns(startColumns);
+                  const { motion, motionSpeed } = settings;
+                  setSettings({ ...startSettings, motion, motionSpeed });
+                }}
+              >
+                Reset solver settings
+              </Button>
             </Group>
             <Group title="Mannequin">
+              {hasMannequin ? null : (
+                <p className="text-sm text-muted-foreground">This garment comes without one.</p>
+              )}
               <Pick
                 label="Motion"
                 value={settings.motion}
@@ -479,13 +685,14 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
             />
             <CameraControls camera={camera} onChange={setCamera} />
           </aside>
+          {readout ? <SolverFacts readout={readout} obstacle={obstacle} /> : null}
         </SurfaceContent>
       </Surface>
     </PageContent>
   );
 }
 
-function FileButton(props: { disabled: boolean; onFile(file: File): void }) {
+function FileButton(props: { disabled: boolean; opening: boolean; onFile(file: File): void }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -502,35 +709,47 @@ function FileButton(props: { disabled: boolean; onFile(file: File): void }) {
         }}
       />
       <Button variant="outline" disabled={props.disabled} onClick={() => input.current?.click()}>
-        Open OBJ or GLB file
+        {props.opening ? "Opening the file" : "Open your own OBJ or GLB file"}
       </Button>
     </>
   );
 }
 
-function SelfCollision(props: { settings: Settings; onChange(next: Partial<Settings>): void }) {
-  const { settings, onChange } = props;
+function SelfCollision(props: {
+  settings: Settings;
+  tooLarge: boolean;
+  onChange(next: Partial<Settings>): void;
+}) {
+  const { settings, tooLarge, onChange } = props;
   const id = useId();
   return (
     <>
       <div className="-ml-3 flex items-center">
         <Checkbox
           id={id}
+          aria-describedby={`${id}-help`}
           checked={settings.selfCollision}
+          disabled={tooLarge && !settings.selfCollision}
           onCheckedChange={(checked) => onChange({ selfCollision: checked === true })}
         />
         <Label htmlFor={id} className="min-h-10 flex-1 cursor-pointer">
           Self collision
         </Label>
       </div>
+      <p id={`${id}-help`} className="-mt-3 text-sm text-muted-foreground">
+        {tooLarge
+          ? `Not available above ${selfCollisionLimit} points, because the page would stop answering.`
+          : "Keeps layers of the cloth from passing through each other. Slow with many points."}
+      </p>
       <Amount
         label="Cloth thickness"
         unit="m"
         value={settings.selfThickness}
         min={0.005}
-        max={0.15}
+        max={0.08}
         step={0.005}
         digits={3}
+        help="The distance kept between two layers."
         disabled={!settings.selfCollision}
         onChange={(selfThickness) => onChange({ selfThickness })}
       />
@@ -578,29 +797,34 @@ function ObstacleControls(props: { obstacle: Obstacle; onChange(next: Partial<Ob
 function SolverFacts({ readout, obstacle }: { readout: Readout; obstacle: Obstacle }) {
   const { selfCollision, mannequin } = readout;
   return (
-    <Facts
-      label="Solver state"
-      facts={[
-        ["Vertices", readout.vertices],
-        ["Faces", readout.faces],
-        ["Pins", readout.pins],
-        ["Stretch constraints", readout.stretchConstraints],
-        ["Bending constraints", readout.bendingConstraints],
-        ["Largest stretch error", readout.stretchError.toExponential(2)],
-        ["Largest bending error", readout.bendingError.toExponential(2)],
-        ["Contacts solved", readout.contacts],
-        ["Friction corrections", readout.friction],
-        ["Self collision pairs", selfCollision ? selfCollision.candidates : "off"],
-        ["Self collision tests", selfCollision ? selfCollision.tests : "off"],
-        ["Self collision fixes", selfCollision ? selfCollision.projections : "off"],
-        [
-          "Mannequin",
-          mannequin ? `${mannequin.joints} joints, ${mannequin.colliders} colliders` : "none",
-        ],
-        ["Motion time", mannequin ? `${mannequin.seconds.toFixed(2)} s` : "none"],
-        ["Obstacle", obstacle.kind],
-        ["Shape hash", readout.assetFingerprint || "none"],
-      ]}
-    />
+    <section aria-labelledby="solver-numbers" className="min-w-0">
+      <h2 id="solver-numbers" className="pb-1 text-sm font-medium">
+        Numbers from the solver
+      </h2>
+      <Facts
+        label="Solver state"
+        facts={[
+          ["Vertices", readout.vertices],
+          ["Faces", readout.faces],
+          ["Pins", readout.pins],
+          ["Stretch constraints", readout.stretchConstraints],
+          ["Bending constraints", readout.bendingConstraints],
+          ["Largest stretch error", readout.stretchError.toExponential(2)],
+          ["Largest bending error", readout.bendingError.toExponential(2)],
+          ["Contacts solved", readout.contacts],
+          ["Friction corrections", readout.friction],
+          ["Self collision pairs", selfCollision ? selfCollision.candidates : "off"],
+          ["Self collision tests", selfCollision ? selfCollision.tests : "off"],
+          ["Self collision fixes", selfCollision ? selfCollision.projections : "off"],
+          [
+            "Mannequin",
+            mannequin ? `${mannequin.joints} joints, ${mannequin.colliders} colliders` : "none",
+          ],
+          ["Motion time", mannequin ? `${mannequin.seconds.toFixed(2)} s` : "none"],
+          ["Obstacle", obstacle.kind],
+          ["Shape hash", readout.assetFingerprint || "none"],
+        ]}
+      />
+    </section>
   );
 }

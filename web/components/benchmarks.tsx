@@ -32,6 +32,7 @@ import { useQuery } from "../lib/query";
 
 const source = "https://github.com/moritzbrantner/cloth-lab/blob/main/src/workloads.rs";
 const number = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
+const milliseconds = (row: LiveRow) => `${number.format(row.milliseconds)} ms`;
 const unit = (counter: Counter) => (counter === "stretch_error_um" ? " mm" : "");
 
 export function Benchmarks() {
@@ -58,8 +59,8 @@ function BenchmarkView({ id, show }: { id?: string | null; show(id: string | und
         <div className="grid gap-1">
           <PageTitle>What the solver costs</PageTitle>
           <PageDescription>
-            Exact counts, not timings. Every change to the solver must reproduce them or explain the
-            difference.
+            How much work the solver does in three tests. These are exact counts, not timings, so
+            they are the same on every device.
           </PageDescription>
         </div>
       </PageHeader>
@@ -75,7 +76,12 @@ function BenchmarkView({ id, show }: { id?: string | null; show(id: string | und
           </Button>
         ))}
       </div>
-      <p>{texts.description}</p>
+      <div className="grid max-w-3xl gap-1">
+        <p className="font-medium">
+          {texts.conclusion(workload.results[0]!, workload.results.at(-1)!)}
+        </p>
+        <p className="text-sm text-muted-foreground">{texts.description}</p>
+      </div>
       <SectionGrid columns={texts.charts.length > 1 ? "two" : "one"}>
         {texts.charts.map((chart) => (
           <Surface key={chart.title} aria-label={chart.title} className="grid content-start gap-4">
@@ -101,8 +107,8 @@ function BenchmarkView({ id, show }: { id?: string | null; show(id: string | und
       </SectionGrid>
       <CountTable key={workload.id} workload={workload} />
       <p className="text-sm text-muted-foreground">
-        <a className="underline" href={source}>
-          Read the workloads
+        <a className="inline-flex min-h-10 items-center underline" href={source}>
+          Read the source of these tests
         </a>
       </p>
     </PageContent>
@@ -155,7 +161,7 @@ function CountTable({ workload }: { workload: Workload }) {
           {problem
             ? "The solver could not run here."
             : running
-              ? "Running"
+              ? `Running ${Math.min(live.length + 1, workload.results.length)} of ${workload.results.length}`
               : !done
                 ? null
                 : live.every((row) => row.matches)
@@ -163,6 +169,11 @@ function CountTable({ workload }: { workload: Workload }) {
                   : "Some counts differ from the committed ones."}
         </p>
       </div>
+      <p className="text-sm text-muted-foreground">
+        {done
+          ? `One run took ${milliseconds(live[0]!)} to ${milliseconds(live.at(-1)!)}, measured once in ${browserName(navigator.userAgent)}.`
+          : "This repeats every row with the solver on your device, compares the counts and measures the time."}
+      </p>
       <Table
         ariaLabel="All counts"
         columns={columns}
@@ -170,11 +181,6 @@ function CountTable({ workload }: { workload: Workload }) {
         rowKey="size"
         rows={workload.results}
       />
-      {done ? (
-        <p className="text-sm text-muted-foreground">
-          Times measured once in {browserName(navigator.userAgent)}.
-        </p>
-      ) : null}
     </div>
   );
 }

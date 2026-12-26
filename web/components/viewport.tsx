@@ -1,7 +1,9 @@
 "use client";
 
+import { Button } from "@moritzbrantner/ui/components/stable/button";
 import { useShowcaseTheme } from "@moritzbrantner/ui/shell";
-import { type PointerEvent, useEffect, useRef } from "react";
+import { cn } from "@moritzbrantner/ui/lib/cn";
+import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { Feed } from "../lib/playback";
 import { type Camera, type Frame, orbit } from "../lib/scene";
@@ -17,10 +19,13 @@ export function ClothViewport(props: {
   onCamera(camera: Camera): void;
   debug: DebugView;
   selected?: number | "obstacle" | null;
-  onPress?(view: Viewport, point: Point): Drag;
-  onError(message: string): void;
+  onPress?(view: Viewport, point: Point, touch: boolean): Drag;
+  /** Shown over the view while there is nothing to draw yet. */
+  message?: ReactNode;
+  className?: string;
 }) {
-  const { frames, camera, debug, selected = null, onError } = props;
+  const { frames, camera, debug, selected = null } = props;
+  const [failure, setFailure] = useState<"unavailable" | "lost" | null>(null);
   const dark = useShowcaseTheme() === "dark";
   const sceneRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -37,24 +42,38 @@ export function ClothViewport(props: {
 
   useEffect(() => {
     const overlay = overlayRef.current!;
+    const scene = sceneRef.current!;
     try {
-      viewRef.current = new Viewport(sceneRef.current!, overlay);
+      viewRef.current = new Viewport(scene, overlay);
     } catch {
-      onError("This browser could not start WebGL, so nothing can be drawn.");
+      setFailure("unavailable");
       return;
     }
+    const lost = (event: Event) => {
+      // Without this the browser never gives the context back.
+      event.preventDefault();
+      setFailure("lost");
+    };
+    const restored = () => {
+      setFailure(null);
+      drawRef.current();
+    };
+    scene.addEventListener("webglcontextlost", lost);
+    scene.addEventListener("webglcontextrestored", restored);
     const draw = () => drawRef.current();
     const unsubscribe = frames.subscribe(draw);
     const resize = new ResizeObserver(draw);
     resize.observe(overlay);
     draw();
     return () => {
+      scene.removeEventListener("webglcontextlost", lost);
+      scene.removeEventListener("webglcontextrestored", restored);
       unsubscribe();
       resize.disconnect();
       viewRef.current?.dispose();
       viewRef.current = null;
     };
-  }, [frames, onError]);
+  }, [frames]);
 
   const at = (event: PointerEvent): Point => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -67,7 +86,12 @@ export function ClothViewport(props: {
   };
 
   return (
-    <div className="relative h-[46dvh] w-full overflow-hidden rounded-md border border-border bg-muted/40 sm:h-[min(62dvh,36rem)]">
+    <div
+      className={cn(
+        "relative h-[46dvh] w-full overflow-hidden rounded-md border border-border bg-muted/40 sm:h-[min(62dvh,36rem)]",
+        props.className,
+      )}
+    >
       <canvas ref={sceneRef} aria-hidden="true" className="absolute inset-0 size-full" />
       <canvas
         ref={overlayRef}
@@ -78,7 +102,7 @@ export function ClothViewport(props: {
           const view = viewRef.current;
           if (!view || !frames.value || dragRef.current) return;
           const from = at(event);
-          const drag = props.onPress?.(view, from) ?? null;
+          const drag = props.onPress?.(view, from, event.pointerType === "touch") ?? null;
           dragRef.current = { pointer: event.pointerId, drag, from, camera };
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
@@ -95,6 +119,34 @@ export function ClothViewport(props: {
         onPointerUp={finish}
         onPointerCancel={finish}
       />
+      {failure ? (
+        <Notice>
+          <p>
+            {failure === "lost"
+              ? "The browser stopped drawing. The picture usually returns by itself."
+              : "This browser cannot draw in 3D because WebGL is missing or switched off. The numbers on this page still work."}
+          </p>
+          {failure === "lost" ? <ReloadButton /> : null}
+        </Notice>
+      ) : props.message ? (
+        <Notice>{props.message}</Notice>
+      ) : null}
     </div>
+  );
+}
+
+function Notice({ children }: { children: ReactNode }) {
+  return (
+    <div className="absolute inset-0 grid place-content-center justify-items-center gap-4 bg-muted p-6 text-center text-sm">
+      {children}
+    </div>
+  );
+}
+
+export function ReloadButton() {
+  return (
+    <Button variant="outline" onClick={() => window.location.reload()}>
+      Reload the page
+    </Button>
   );
 }
