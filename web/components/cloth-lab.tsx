@@ -399,7 +399,7 @@ function Lab({ choice, choose }: { choice: Choice; choose(choice: Choice): void 
           </PageDescription>
         </div>
       </PageHeader>
-      <Surface aria-label="Garment simulation" className="grid gap-4 overflow-clip">
+      <Surface aria-label="Garment simulation" className="grid gap-4">
         <SurfaceContent className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_auto_1fr] lg:gap-x-6">
           {/* On a phone the view stays in sight while the settings scroll below it. */}
           <div className="min-w-0 max-lg:z-10 max-lg:bg-background max-lg:[@media(min-height:40rem)]:sticky max-lg:[@media(min-height:40rem)]:top-0">
