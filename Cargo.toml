@@ -18,7 +18,7 @@ three-d-animation = { git = "https://github.com/moritzbrantner/3d-lab", rev = "9
 three-d-core = { git = "https://github.com/moritzbrantner/3d-lab", rev = "90dd0f8614b1bd16afee29dc33cc8ea37d039b21", package = "three-d-core" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "=0.2.131"
+wasm-bindgen = "=0.2.132"
 
 [lints.rust]
 unsafe_code = "forbid"
